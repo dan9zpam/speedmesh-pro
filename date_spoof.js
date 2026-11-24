@@ -4,10 +4,28 @@
   // Чтение даты из синхронного localStorage страницы
   let spoofedDateStr = window.localStorage.getItem('__mesh_spoofed_date');
 
-  // Слушатель для обновления даты из расширения
+  // Слушатель для обновления даты и безопасного ввода в React textarea из ISOLATED world
   window.addEventListener('message', (event) => {
-    if (event.source !== window || event.data?.type !== 'SET_MESH_DATE') return;
-    window.localStorage.setItem('__mesh_spoofed_date', event.data.value);
+    if (event.source !== window || !event.data) return;
+    if (event.data.type === 'SET_MESH_DATE') {
+      if (event.data.value) window.localStorage.setItem('__mesh_spoofed_date', event.data.value);
+      else window.localStorage.removeItem('__mesh_spoofed_date');
+      return;
+    }
+    if (event.data.type === 'SPEEDMESH_SET_TEXTAREA') {
+      const ta = document.querySelector('textarea');
+      if (!ta) return;
+      ta.focus();
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set;
+      if (setter) setter.call(ta, event.data.value ?? '');
+      else ta.value = event.data.value ?? '';
+      const fk = Object.keys(ta).find(k => k.startsWith('__reactFiber'));
+      if (fk && ta[fk]?.memoizedProps?.onChange) {
+        ta[fk].memoizedProps.onChange({ target: ta, currentTarget: ta });
+      }
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      ta.dispatchEvent(new Event('change', { bubbles: true }));
+    }
   });
 
   if (!spoofedDateStr) return;
