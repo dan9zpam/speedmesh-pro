@@ -11,21 +11,24 @@
             elevated: '#1f2630',
             hover: '#21262d',
             hoverStrong: '#30363d',
-            todayBg: '#1c2128',
+            todayBg: '#1c2430',
             lockedBg: '#090c10',
             lockedBorder: '#21262d',
             lockedText: '#9aa4b2',
             border: '#30363d',
             text: '#e6edf3',
             muted: '#8b949e',
-            mutedDark: '#484f58',
+            mutedDark: '#7d8590',
             accent: '#58a6ff',
             accentHover: '#79c0ff',
-            accentRing: 'rgba(88, 166, 255, 0.2)',
+            accentRing: 'rgba(88, 166, 255, 0.25)',
+            selectionBg: 'rgba(88, 166, 255, 0.32)',
+            selectionText: '#ffffff',
             primaryBg: '#238636',
             primaryBorder: '#2ea043',
             primaryHover: '#2ea043',
             primaryHoverBorder: '#3fb950',
+            doneText: '#3fb950',
             activeControlBg: '#1f6feb',
             dangerBorder: '#da3633',
             dangerText: '#f85149',
@@ -34,7 +37,8 @@
             tagAccentBorder: '#28476d',
             alertInfoBg: '#121d2f',
             alertInfoBorder: '#1f3b64',
-            thumbHover: '#484f58',
+            thumb: '#636c76',
+            thumbHover: '#8b949e',
             tintBase: [22, 26, 34]
         },
         crimson: {
@@ -43,21 +47,24 @@
             elevated: '#1d1014',
             hover: '#2a141a',
             hoverStrong: '#3b1822',
-            todayBg: '#190d11',
+            todayBg: '#241016',
             lockedBg: '#040405',
-            lockedBorder: '#260d12',
-            lockedText: '#b58d93',
-            border: '#4a1821',
+            lockedBorder: '#2c1118',
+            lockedText: '#b89096',
+            border: '#521c27',
             text: '#f5e8ea',
-            muted: '#b58c92',
-            mutedDark: '#6e474d',
+            muted: '#b88f96',
+            mutedDark: '#966b72',
             accent: '#ef4444',
             accentHover: '#f87171',
-            accentRing: 'rgba(239, 68, 68, 0.25)',
+            accentRing: 'rgba(239, 68, 68, 0.28)',
+            selectionBg: 'rgba(239, 68, 68, 0.36)',
+            selectionText: '#ffffff',
             primaryBg: '#b91c1c',
             primaryBorder: '#dc2626',
             primaryHover: '#dc2626',
             primaryHoverBorder: '#ef4444',
+            doneText: '#34d399',
             activeControlBg: '#dc2626',
             dangerBorder: '#ef4444',
             dangerText: '#fca5a5',
@@ -66,37 +73,80 @@
             tagAccentBorder: '#6b1d2a',
             alertInfoBg: '#1f0d12',
             alertInfoBorder: '#5c1824',
-            thumbHover: '#6b222e',
+            thumb: '#a63d50',
+            thumbHover: '#c44b60',
             tintBase: [28, 12, 16]
         }
     };
 
     function buildAdaptiveThemeCss(p) {
         return `
-        :root {
+        :root, html, body {
             color-scheme: dark !important;
+            accent-color: ${p.accent};
+            scrollbar-color: ${p.thumb} ${p.canvas};
             --mesh-sticky-bg: ${p.surface};
             --mesh-sticky-header-bg: ${p.canvas};
+            --bs-body-bg: ${p.canvas};
+            --bs-body-color: ${p.text};
+            --LM-layer-background: ${p.canvas};
+            --LM-layer-1: ${p.surface};
+            --LM-layer-1-alt: ${p.elevated};
+            --LM-layer-2: ${p.elevated};
+            --LM-layer-2-alt: ${p.hover};
+            --LM-layer-on-solid: ${p.surface};
+            --LM-interactive-layer-2-hover: ${p.hover};
+            --LM-interactive-layer-2-pressed: ${p.hoverStrong};
+            --LM-content-primary: ${p.text};
+            --LM-content-secondary: ${p.muted};
+            --LM-content-tertiary: ${p.mutedDark};
+            --LM-content-accent: ${p.accent};
+            --LM-content-on-layer-on-solid-primary: ${p.text};
+            --LM-content-on-layer-on-solid-secondary: ${p.muted};
+            --LM-border-on-layer-1: ${p.border};
+            --LM-border-on-layer-2: ${p.border};
+            --LM-border-control: ${p.border};
+            --LM-gheader-b2c-bg: ${p.canvas};
+            --LM-gheader-b2c-content-primary: ${p.text};
+            --LM-gheader-b2c-content-secondary: ${p.muted};
+            --LM-btn-on-sol-bg: ${p.hover};
+            --LM-switcher-selected-item-bg: ${p.hover};
+        }
+
+        ::selection {
+            background-color: ${p.selectionBg} !important;
+            color: ${p.selectionText} !important;
+        }
+
+        a:focus-visible, button:focus-visible, input:focus-visible,
+        select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
+            outline: 2px solid ${p.accent} !important;
+            outline-offset: 2px !important;
         }
 
         /* 1. Базовые контейнеры и разметка страницы */
-        html, body, #root, #app, main,
+        html, body, body.bg-white, body.bg-light, #root, #app, main,
         .ant-layout, .ant-layout-content, .ant-layout-sider, .ant-layout-header, .ant-layout-footer,
         header, [class*="Header-header"], [class*="mes-header"], [class*="topbar"], [class*="navBar"], [class*="navbar"] {
             background-color: ${p.canvas} !important;
             color: ${p.text} !important;
             border-color: ${p.border} !important;
         }
+        .bg-white, .bg-light, .bg-body {
+            background-color: ${p.surface} !important;
+            color: ${p.text} !important;
+            border-color: ${p.border} !important;
+        }
 
-        /* 2. Адаптивные маркеры (из DOM-сканера) */
-        [data-mesh-dark-bg="canvas"] { background-color: ${p.canvas} !important; background-image: none !important; }
-        [data-mesh-dark-bg="surface"] { background-color: ${p.surface} !important; background-image: none !important; }
-        [data-mesh-dark-bg="elevated"] { background-color: ${p.elevated} !important; background-image: none !important; }
-        [data-mesh-dark-bg="tint"] { background-color: var(--mesh-dark-bg, ${p.elevated}) !important; }
-        [data-mesh-dark-text="1"] { color: ${p.text} !important; }
-        [data-mesh-dark-text="muted"] { color: ${p.muted} !important; }
-        [data-mesh-dark-text="accent"] { color: ${p.accent} !important; }
-        [data-mesh-dark-border="1"] { border-color: ${p.border} !important; }
+        /* 2. Адаптивные маркеры (из DOM-сканера, повышенная специфичность против Bootstrap/CSS-модулей) */
+        [data-mesh-dark-bg="canvas"][data-mesh-dark-bg="canvas"][data-mesh-dark-bg="canvas"] { background-color: ${p.canvas} !important; background-image: none !important; }
+        [data-mesh-dark-bg="surface"][data-mesh-dark-bg="surface"][data-mesh-dark-bg="surface"] { background-color: ${p.surface} !important; background-image: none !important; }
+        [data-mesh-dark-bg="elevated"][data-mesh-dark-bg="elevated"][data-mesh-dark-bg="elevated"] { background-color: ${p.elevated} !important; background-image: none !important; }
+        [data-mesh-dark-bg="tint"][data-mesh-dark-bg="tint"][data-mesh-dark-bg="tint"] { background-color: var(--mesh-dark-bg, ${p.elevated}) !important; }
+        [data-mesh-dark-text="1"][data-mesh-dark-text="1"][data-mesh-dark-text="1"] { color: ${p.text} !important; }
+        [data-mesh-dark-text="muted"][data-mesh-dark-text="muted"][data-mesh-dark-text="muted"] { color: ${p.muted} !important; }
+        [data-mesh-dark-text="accent"][data-mesh-dark-text="accent"][data-mesh-dark-text="accent"] { color: ${p.accent} !important; }
+        [data-mesh-dark-border="1"][data-mesh-dark-border="1"][data-mesh-dark-border="1"] { border-color: ${p.border} !important; }
 
         /* 3. Заблокированные клетки журнала (ATTENDANCE, readonly и др.) */
         [data-mesh-dark-locked="1"],
@@ -137,9 +187,21 @@
             background-color: ${p.surface} !important;
             z-index: 2 !important;
         }
-        .ant-table-tbody > tr.ant-table-row:hover > td, tbody tr:hover > td,
-        .ant-table-tbody > tr.ant-table-row-selected > td {
+        .ant-table-tbody > tr.ant-table-row:hover > td, tbody tr:hover > td, tbody tr:hover > th,
+        .ant-table-tbody > tr.ant-table-row:hover > td.ant-table-cell-fix-left,
+        .ant-table-tbody > tr.ant-table-row:hover > td.ant-table-cell-fix-right,
+        tbody tr:hover > td[data-mesh-sticky="true"],
+        .ant-table-tbody > tr.ant-table-row-selected > td,
+        .ant-table-tbody > tr.ant-table-row-selected > td.ant-table-cell-fix-left,
+        [role="row"]:hover > [role="gridcell"],
+        [role="row"]:hover > [role="rowheader"] {
             background-color: ${p.hover} !important;
+        }
+        .ant-table-summary, .ant-table-footer, .ant-table-title,
+        .ant-table-placeholder, .ant-table-expanded-row > td {
+            background-color: ${p.surface} !important;
+            color: ${p.text} !important;
+            border-color: ${p.border} !important;
         }
         .ant-table-column-sorter, .ant-table-filter-trigger {
             color: ${p.muted} !important;
@@ -151,6 +213,9 @@
         td[class*="today"], td[class*="current"], th[class*="today"], th[class*="current"],
         [class*="current-day"], [class*="is-today"] {
             background-color: ${p.todayBg} !important;
+        }
+        th[class*="today"], th[class*="current"], th[class*="current-day"], th[class*="is-today"] {
+            box-shadow: inset 0 2px 0 ${p.accent} !important;
         }
 
         /* 5. Кнопки */
@@ -189,6 +254,24 @@
             border-color: transparent !important;
         }
         .ant-btn-link:hover {
+            color: ${p.accentHover} !important;
+        }
+        .ant-btn-text {
+            color: ${p.text} !important;
+            background: transparent !important;
+            border-color: transparent !important;
+        }
+        .ant-btn-text:hover {
+            background-color: ${p.hover} !important;
+            color: #ffffff !important;
+        }
+        .ant-btn-dashed {
+            background-color: transparent !important;
+            border-color: ${p.border} !important;
+            color: ${p.text} !important;
+        }
+        .ant-btn-dashed:hover {
+            border-color: ${p.accent} !important;
             color: ${p.accentHover} !important;
         }
         .ant-btn-dangerous {
@@ -277,15 +360,25 @@
         /* 8. Инпуты, селекторы, выпадающие списки и пикеры */
         input:not([type="color"]):not([type="checkbox"]):not([type="radio"]),
         textarea, select,
-        .ant-input, .ant-select-selector, .ant-picker {
+        .ant-input, .ant-input-affix-wrapper, .ant-input-number, .ant-input-number-input,
+        .ant-select-selector, .ant-picker {
             background-color: ${p.canvas} !important;
             color: ${p.text} !important;
             border-color: ${p.border} !important;
         }
+        .ant-input-group-addon, .ant-input-number-handler-wrap {
+            background-color: ${p.surface} !important;
+            color: ${p.muted} !important;
+            border-color: ${p.border} !important;
+        }
+        .ant-input-prefix, .ant-input-suffix, .ant-input-clear-icon {
+            color: ${p.muted} !important;
+        }
         ::placeholder, .ant-input::placeholder {
             color: ${p.lockedText} !important;
         }
-        .ant-input:focus, .ant-select-focused:not(.ant-select-disabled) .ant-select-selector,
+        .ant-input:focus, .ant-input-affix-wrapper-focused,
+        .ant-select-focused:not(.ant-select-disabled) .ant-select-selector,
         .ant-picker-focused {
             border-color: ${p.accent} !important;
             box-shadow: 0 0 0 2px ${p.accentRing} !important;
@@ -309,7 +402,7 @@
         }
         .ant-select-item-option-selected:not(.ant-select-item-option-disabled) {
             background-color: ${p.hover} !important;
-            color: ${p.accent} !important;
+            color: ${p.accentHover} !important;
             font-weight: 600 !important;
         }
         .ant-select-item-option-active:not(.ant-select-item-option-disabled) {
@@ -442,6 +535,46 @@
             color: ${p.text} !important;
             border: 1px solid ${p.border} !important;
         }
+        .ant-dropdown-menu-item, .ant-dropdown-menu-submenu-title {
+            color: ${p.text} !important;
+        }
+        .ant-dropdown-menu-item:hover, .ant-dropdown-menu-submenu-title:hover {
+            background-color: ${p.hover} !important;
+            color: #ffffff !important;
+        }
+        .ant-dropdown-menu-item-disabled {
+            color: ${p.mutedDark} !important;
+        }
+        .ant-message-notice-content, .ant-notification-notice {
+            background-color: ${p.elevated} !important;
+            color: ${p.text} !important;
+            border: 1px solid ${p.border} !important;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55) !important;
+        }
+        .ant-notification-notice-message, .ant-notification-notice-description {
+            color: ${p.text} !important;
+        }
+        .ant-notification-notice-close {
+            color: ${p.muted} !important;
+        }
+        .ant-divider, hr {
+            border-color: ${p.border} !important;
+        }
+        .ant-divider-inner-text {
+            color: ${p.muted} !important;
+        }
+        .ant-skeleton-content .ant-skeleton-title,
+        .ant-skeleton-content .ant-skeleton-paragraph > li,
+        .ant-skeleton-avatar {
+            background: ${p.hover} !important;
+        }
+        .ant-picker-time-panel, .ant-picker-ranges {
+            background-color: ${p.surface} !important;
+            border-color: ${p.border} !important;
+        }
+        .ant-picker-cell-in-view.ant-picker-cell-in-range::before {
+            background-color: ${p.hover} !important;
+        }
 
         /* 11. Бейджи, теги, алерты, пагинация и хлебные крошки */
         .ant-tag {
@@ -507,7 +640,7 @@
         /* 13. Скроллбары */
         ::-webkit-scrollbar { width: 10px; height: 10px; }
         ::-webkit-scrollbar-track { background: ${p.canvas}; }
-        ::-webkit-scrollbar-thumb { background: ${p.border}; border-radius: 5px; }
+        ::-webkit-scrollbar-thumb { background: ${p.thumb}; border-radius: 5px; }
         ::-webkit-scrollbar-thumb:hover { background: ${p.thumbHover}; }
 
         /* 14. Центр задач */
@@ -525,7 +658,7 @@
             --mesh-tc-muted: ${p.muted};
             --mesh-tc-message: ${p.text};
             --mesh-tc-error: ${p.dangerText};
-            --mesh-tc-done: ${p.primaryHoverBorder};
+            --mesh-tc-done: ${p.doneText};
             --mesh-tc-shadow: rgba(0, 0, 0, 0.55);
         }
         `;
@@ -608,15 +741,33 @@
         return false;
     }
 
-    function adaptElement(el) {
+    function hasVisibleBorderWidth(cs) {
+        return (cs.borderTopWidth && cs.borderTopWidth !== '0px') ||
+            (cs.borderLeftWidth && cs.borderLeftWidth !== '0px') ||
+            (cs.borderBottomWidth && cs.borderBottomWidth !== '0px') ||
+            (cs.borderRightWidth && cs.borderRightWidth !== '0px');
+    }
+
+    function collectAdaptation(el, writes, lockedSet) {
         if (!el || el.nodeType !== 1 || SKIP_TAGS.has(el.tagName) || isExtensionElement(el)) return;
         const cs = getComputedStyle(el);
 
         if (isLockedJournalCell(el, cs)) {
-            setAttrIfChanged(el, 'data-mesh-dark-locked', '1');
+            lockedSet.add(el);
+            writes.push({ el, attr: 'data-mesh-dark-locked', val: '1' });
             const hostCell = el.closest('td, [role="gridcell"]');
-            if (hostCell && hostCell !== el) setAttrIfChanged(hostCell, 'data-mesh-dark-locked', '1');
+            if (hostCell && hostCell !== el) {
+                lockedSet.add(hostCell);
+                writes.push({ el: hostCell, attr: 'data-mesh-dark-locked', val: '1' });
+            }
             return;
+        }
+        if (lockedSet.size > 0) {
+            let p = el.parentElement;
+            while (p) {
+                if (lockedSet.has(p)) return;
+                p = p.parentElement;
+            }
         }
         if (el.closest && el.closest('[data-mesh-dark-locked="1"]')) return;
 
@@ -630,20 +781,17 @@
                 const isMeshLightBlue = (bg.b >= bg.r && bg.b >= bg.g && sat <= 32);
                 if (sat > 10 && !isMeshLightBlue) {
                     const tint = toDarkTint(bg.r, bg.g, bg.b);
-                    if (el.style.getPropertyValue('--mesh-dark-bg') !== tint) {
-                        el.style.setProperty('--mesh-dark-bg', tint);
-                    }
-                    setAttrIfChanged(el, 'data-mesh-dark-bg', 'tint');
+                    writes.push({ el, cssVar: '--mesh-dark-bg', cssVal: tint, attr: 'data-mesh-dark-bg', val: 'tint' });
                 } else if (lum >= 250) {
-                    setAttrIfChanged(el, 'data-mesh-dark-bg', 'surface');
+                    writes.push({ el, attr: 'data-mesh-dark-bg', val: 'surface' });
                 } else if (lum >= 238) {
-                    setAttrIfChanged(el, 'data-mesh-dark-bg', 'canvas');
+                    writes.push({ el, attr: 'data-mesh-dark-bg', val: 'canvas' });
                 } else {
-                    setAttrIfChanged(el, 'data-mesh-dark-bg', 'elevated');
+                    writes.push({ el, attr: 'data-mesh-dark-bg', val: 'elevated' });
                 }
             } else if (bg.b > bg.r && bg.b >= bg.g && sat > 40 && lum <= 175) {
                 // Насыщенные МЭШ-синие кнопки/панели/шапки, не покрытые базовым CSS
-                setAttrIfChanged(el, 'data-mesh-dark-bg', 'elevated');
+                writes.push({ el, attr: 'data-mesh-dark-bg', val: 'elevated' });
             }
         } else if (cs.backgroundImage && cs.backgroundImage.includes('gradient(')) {
             const stops = cs.backgroundImage.match(/rgba?\(\d+,\s*\d+,\s*\d+(?:,\s*[\d.]+)?\)/g);
@@ -651,13 +799,15 @@
                 const c = parseRgba(s);
                 return c && (0.299 * c.r + 0.587 * c.g + 0.114 * c.b) > 140;
             })) {
-                setAttrIfChanged(el, 'data-mesh-dark-bg', 'elevated');
+                writes.push({ el, attr: 'data-mesh-dark-bg', val: 'elevated' });
             }
         }
 
         const isColoredAvg = !!(el.dataset?.meshColored || (el.closest && el.closest('[data-mesh-colored]')));
         if (isColoredAvg) {
-            if (el.hasAttribute('data-mesh-dark-text')) el.removeAttribute('data-mesh-dark-text');
+            if (el.hasAttribute('data-mesh-dark-text')) {
+                writes.push({ el, removeAttr: 'data-mesh-dark-text' });
+            }
         } else {
             const fg = parseRgba(cs.color);
             if (fg && fg.a > 0.2) {
@@ -666,49 +816,95 @@
                 // Исправление бага нечитаемого текста: любой темный текст на темном фоне
                 if (lum < 145) {
                     if (sat < 45) {
-                        setAttrIfChanged(el, 'data-mesh-dark-text', lum > 75 ? 'muted' : '1');
+                        writes.push({ el, attr: 'data-mesh-dark-text', val: lum > 75 ? 'muted' : '1' });
                     } else if (fg.b > fg.r && fg.b > fg.g) {
                         // Темно-синий текст МЭШ (заголовки, ссылки, подписи)
-                        setAttrIfChanged(el, 'data-mesh-dark-text', 'accent');
+                        writes.push({ el, attr: 'data-mesh-dark-text', val: 'accent' });
                     } else if (sat < 80) {
-                        setAttrIfChanged(el, 'data-mesh-dark-text', '1');
+                        writes.push({ el, attr: 'data-mesh-dark-text', val: '1' });
                     }
                 }
             }
         }
 
-        if (parseFloat(cs.borderTopWidth) > 0 || parseFloat(cs.borderLeftWidth) > 0 || parseFloat(cs.borderBottomWidth) > 0 || parseFloat(cs.borderRightWidth) > 0) {
+        if (hasVisibleBorderWidth(cs)) {
             const bc = parseRgba(cs.borderTopColor) || parseRgba(cs.borderLeftColor) || parseRgba(cs.borderBottomColor) || parseRgba(cs.borderRightColor);
             if (bc) {
                 const lum = 0.299 * bc.r + 0.587 * bc.g + 0.114 * bc.b;
                 const sat = Math.max(bc.r, bc.g, bc.b) - Math.min(bc.r, bc.g, bc.b);
                 if ((lum > 175 && sat < 40) || (bc.b > bc.r && bc.b >= bc.g && sat > 35)) {
-                    setAttrIfChanged(el, 'data-mesh-dark-border', '1');
+                    writes.push({ el, attr: 'data-mesh-dark-border', val: '1' });
                 }
             }
         }
     }
 
-    function scanTree(root) {
-        if (!root || root.nodeType !== 1) return;
-        adaptElement(root);
-        const children = root.querySelectorAll('*');
-        for (let i = 0; i < children.length; i++) {
-            adaptElement(children[i]);
+    function applyWrites(writes) {
+        for (let i = 0; i < writes.length; i++) {
+            const w = writes[i];
+            if (w.cssVar) {
+                if (w.el.style.getPropertyValue(w.cssVar) !== w.cssVal) {
+                    w.el.style.setProperty(w.cssVar, w.cssVal);
+                }
+            }
+            if (w.attr) setAttrIfChanged(w.el, w.attr, w.val);
+            if (w.removeAttr) w.el.removeAttribute(w.removeAttr);
         }
+    }
+
+    // Двухфазное сканирование (Batch Read -> Batch Write) без Layout Thrashing
+    function scanRoots(roots) {
+        const writes = [];
+        const lockedSet = new Set();
+        for (let r = 0; r < roots.length; r++) {
+            const root = roots[r];
+            if (!root || root.nodeType !== 1 || !root.isConnected || isExtensionElement(root)) continue;
+            collectAdaptation(root, writes, lockedSet);
+            const children = root.querySelectorAll('*');
+            for (let i = 0; i < children.length; i++) {
+                collectAdaptation(children[i], writes, lockedSet);
+            }
+        }
+        applyWrites(writes);
+    }
+
+    function scanTree(root) {
+        scanRoots([root]);
+    }
+
+    function deduplicateRoots(nodeSet) {
+        if (nodeSet.size <= 1) return Array.from(nodeSet);
+        const result = [];
+        for (const node of nodeSet) {
+            if (!node.isConnected) continue;
+            let covered = false;
+            let p = node.parentElement;
+            while (p) {
+                if (nodeSet.has(p)) {
+                    covered = true;
+                    break;
+                }
+                p = p.parentElement;
+            }
+            if (!covered) result.push(node);
+        }
+        return result;
     }
 
     function flushPending() {
         rafScheduled = false;
-        const nodes = Array.from(pendingNodes);
+        const roots = deduplicateRoots(pendingNodes);
         const attrs = Array.from(pendingAttrs);
         pendingNodes.clear();
         pendingAttrs.clear();
-        for (const node of nodes) {
-            if (node.isConnected) scanTree(node);
-        }
-        for (const el of attrs) {
-            if (el.isConnected) adaptElement(el);
+        if (roots.length > 0) scanRoots(roots);
+        if (attrs.length > 0) {
+            const writes = [];
+            const lockedSet = new Set();
+            for (const el of attrs) {
+                if (el.isConnected) collectAdaptation(el, writes, lockedSet);
+            }
+            applyWrites(writes);
         }
     }
 
@@ -738,14 +934,7 @@
         });
     }
 
-    function stopAdaptiveDark() {
-        if (darkObserver) {
-            darkObserver.disconnect();
-            darkObserver = null;
-        }
-        pendingNodes.clear();
-        pendingAttrs.clear();
-        rafScheduled = false;
+    function resetAdaptiveAttributes() {
         document.querySelectorAll('[data-mesh-dark-bg], [data-mesh-dark-text], [data-mesh-dark-border], [data-mesh-dark-locked]').forEach((el) => {
             el.removeAttribute('data-mesh-dark-bg');
             el.removeAttribute('data-mesh-dark-text');
@@ -755,21 +944,40 @@
         });
     }
 
+    function stopAdaptiveDark() {
+        if (darkObserver) {
+            darkObserver.disconnect();
+            darkObserver = null;
+        }
+        pendingNodes.clear();
+        pendingAttrs.clear();
+        rafScheduled = false;
+        resetAdaptiveAttributes();
+    }
+
     function applyTheme(themeKey) {
         if (!THEMES[themeKey]) themeKey = 'default';
+        const prevThemeKey = currentThemeKey;
         currentThemeKey = themeKey;
         activePalette = THEMES[themeKey].palette || PALETTES.dark;
+        const styleParent = document.head || document.documentElement;
         let styleEl = document.getElementById('mesh-theme-preset-styles');
         if (!styleEl) {
             styleEl = document.createElement('style');
             styleEl.id = 'mesh-theme-preset-styles';
-            (document.head || document.documentElement).appendChild(styleEl);
         }
-        styleEl.innerHTML = THEMES[themeKey].css;
+        if (styleEl.parentNode !== styleParent || styleParent.lastElementChild !== styleEl) {
+            styleParent.appendChild(styleEl);
+        }
 
         if (THEMES[themeKey].adaptive) {
+            if (prevThemeKey !== themeKey && THEMES[prevThemeKey]?.adaptive) {
+                resetAdaptiveAttributes();
+            }
+            styleEl.innerHTML = THEMES[themeKey].css;
             startAdaptiveDark();
         } else {
+            styleEl.innerHTML = THEMES[themeKey].css;
             stopAdaptiveDark();
         }
     }

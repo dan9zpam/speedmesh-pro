@@ -17,7 +17,50 @@
     }
 
     function normalizeText(text) {
-        return text.toLowerCase().replace(/c/g, 'с').replace(/p/g, 'р').trim();
+        return text.toLowerCase().replace(/c/g, 'с').replace(/p/g, 'р').replace(/\s+/g, ' ').trim();
+    }
+
+    function isSummaryHeaderText(txt) {
+        if (!txt) return false;
+        // Промежуточные колонки "по теме ср. балл" и левая колонка студентов не должны прилипать справа
+        if (txt.includes('по теме') || txt.includes('теме') || txt.includes('список') || txt.includes('студент') || txt.includes('ученик') || txt.includes('фио')) {
+            return false;
+        }
+        const targetWords = [
+            'итог', 'средн', 'оценк', 'аттест', 'балл',
+            'период', 'четверт', 'триместр', 'полугоди',
+            'год', 'модул', 'экзамен', 'рубеж'
+        ];
+        const hasSr = txt === 'ср' || txt === 'ср.' || txt.includes('ср.') || txt.includes('ср балл') || txt.includes('ср.балл');
+        const isRomanPeriod = /^(?:i|ii|iii|iv|v)$/.test(txt);
+
+        return targetWords.some(w => txt.includes(w)) || hasSr || isRomanPeriod;
+    }
+
+    function unpinInRoot(root) {
+        root.querySelectorAll('[data-mesh-sticky="true"]').forEach(el => {
+            delete el.dataset.meshSticky;
+            el.style.removeProperty('position');
+            el.style.removeProperty('right');
+            el.style.removeProperty('z-index');
+            el.style.removeProperty('background-color');
+            el.style.removeProperty('box-shadow');
+        });
+    }
+
+    function isPinnedLeftCell(el) {
+        if (!el) return false;
+        if (el.classList && el.classList.contains('ant-table-cell-fix-left')) return true;
+        const cs = window.getComputedStyle(el);
+        return cs.position === 'sticky' && cs.left !== 'auto' && cs.left !== '';
+    }
+
+    function getRowCells(tr) {
+        const direct = Array.from(tr.children || []).filter(
+            el => el.matches && el.matches('td, [role="gridcell"], .ant-table-cell')
+        );
+        if (direct.length > 0) return direct;
+        return Array.from(tr.querySelectorAll('td, [role="gridcell"], .ant-table-cell'));
     }
 
     function pinAverageColumns() {
@@ -27,7 +70,11 @@
         });
 
         wrappersToProcess.forEach(gridWrapper => {
-            const ths = Array.from(gridWrapper.querySelectorAll('th, [role="columnheader"], .ant-table-thead .ant-table-cell'));
+            // Сбрасываем старые sticky-стили перед замером координат
+            unpinInRoot(gridWrapper);
+
+            const ths = Array.from(gridWrapper.querySelectorAll('th, [role="columnheader"], .ant-table-thead .ant-table-cell'))
+                .filter(th => (th.colSpan || 1) <= 1);
             if (ths.length === 0) return;
 
             const thData = ths.map(th => ({
@@ -51,34 +98,32 @@
                     });
                 } else {
                     lastCol.headers.push(d);
-                    lastCol.width = Math.max(lastCol.width, d.rect.width);
+                    lastCol.width = Math.min(lastCol.width, d.rect.width);
                 }
             });
 
+            // Берём только непрерывный блок итоговых/средних колонок у правого края таблицы
             const targetColumns = [];
+            const gridWidth = gridWrapper.getBoundingClientRect().width;
+            const maxStickyWidth = gridWidth > 0 ? gridWidth * 0.45 : Infinity;
+            let plannedWidth = 0;
+
             for (const col of columns) {
-                let colIsTarget = false;
-                for (const h of col.headers) {
-                    const txt = h.text;
-                    const targetWords = [
-                        'итог', 'средн', 'оценк', 'аттест', 'балл', 
-                        'период', 'четверт', 'триместр', 'полугоди', 
-                        'год', 'модул', 'экзамен', 'рубеж',
-                        'i', 'ii', 'iii', 'iv', 'v'
-                    ];
-                    const hasSr = txt.includes('ср.') || txt.includes('ср балл') || txt.includes('ср.балл');
-                    const isJustNumber = /^\d+$/.test(txt);
-                    
-                    if (targetWords.some(w => txt.includes(w)) || hasSr || isJustNumber) {
-                        colIsTarget = true;
-                    }
+                const colIsTarget = col.headers.some(h => isSummaryHeaderText(h.text));
+                if (!colIsTarget) {
+                    break;
                 }
-                if (colIsTarget) {
-                    targetColumns.push(col);
+                if (col.headers.some(h => isPinnedLeftCell(h.th))) {
+                    break;
                 }
+                if (plannedWidth + col.width > maxStickyWidth) {
+                    break;
+                }
+                targetColumns.push(col);
+                plannedWidth += col.width;
             }
 
-            if (targetColumns.length === 0) return;
+            if (targetColumns.length === 0 || targetColumns.length >= columns.length) return;
 
             const allRows = Array.from(gridWrapper.querySelectorAll('tr, [role="row"], .Dnevnik-grid-row, .ant-table-row'));
             const bodyRows = allRows.filter(row => !row.closest('thead') && !row.closest('.ant-table-thead') && row.querySelectorAll('th').length === 0);
@@ -90,21 +135,22 @@
                     el.dataset.meshSticky = 'true';
                     el.style.setProperty('position', 'sticky', 'important');
                     el.style.setProperty('right', `${rightOffset}px`, 'important');
-                    el.style.setProperty('z-index', '100', 'important');
+                    el.style.setProperty('z-index', '4', 'important');
                     el.style.setProperty('background-color', `var(--mesh-sticky-header-bg, ${getInheritedBackgroundColor(el)})`, 'important');
                     el.style.setProperty('box-shadow', '-5px 0 10px rgba(0,0,0,0.05)', 'important');
                 });
 
                 bodyRows.forEach(tr => {
-                    const tds = Array.from(tr.querySelectorAll('td, [role="gridcell"], .ant-table-cell'));
-                    if (tds.length < targetColumns.length) return;
-                    
+                    const tds = getRowCells(tr);
+                    // Оставляем минимум первую колонку (список студентов) нетронутой
+                    if (tds.length <= targetColumns.length) return;
+
                     const targetTd = tds[tds.length - 1 - index];
-                    if (targetTd) {
+                    if (targetTd && !isPinnedLeftCell(targetTd)) {
                         targetTd.dataset.meshSticky = 'true';
                         targetTd.style.setProperty('position', 'sticky', 'important');
                         targetTd.style.setProperty('right', `${rightOffset}px`, 'important');
-                        targetTd.style.setProperty('z-index', '99', 'important');
+                        targetTd.style.setProperty('z-index', '2', 'important');
                         targetTd.style.setProperty('background-color', `var(--mesh-sticky-bg, ${getInheritedBackgroundColor(targetTd)})`, 'important');
                     }
                 });
@@ -116,14 +162,7 @@
     // Слушаем глобальную шину событий вместо setInterval
 
     function unpinAverageColumns() {
-        document.querySelectorAll('[data-mesh-sticky="true"]').forEach(el => {
-            delete el.dataset.meshSticky;
-            el.style.removeProperty('position');
-            el.style.removeProperty('right');
-            el.style.removeProperty('z-index');
-            el.style.removeProperty('background-color');
-            el.style.removeProperty('box-shadow');
-        });
+        unpinInRoot(document);
     }
 
     chrome.runtime.onMessage.addListener((req) => {

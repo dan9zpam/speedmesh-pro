@@ -3,6 +3,19 @@ document.addEventListener('DOMContentLoaded', () => {
     const badge = document.querySelector('.version-badge');
     if (badge) badge.textContent = 'v' + chrome.runtime.getManifest().version;
 
+    const sidepanelBtn = document.getElementById('btn-sidepanel');
+    if (sidepanelBtn && chrome.sidePanel && typeof chrome.sidePanel.open === 'function') {
+        sidepanelBtn.addEventListener('click', async () => {
+            try {
+                const win = await chrome.windows.getCurrent();
+                await chrome.sidePanel.open({ windowId: win.id });
+                window.close();
+            } catch (err) {
+                alert('Не удалось открыть боковую панель: ' + err.message);
+            }
+        });
+    }
+
     const monitorEnabled = document.getElementById('absenceMonitorEnabled');
     const monitorGroup = document.getElementById('absenceMonitorGroup');
     const monitorMinutes = document.getElementById('absenceMonitorMinutes');

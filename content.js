@@ -1038,3 +1038,41 @@ function showPerformanceChartModal() {
         });
     };
 }
+
+// Авто-кнопка восстановления на экране «Ошибка получения данных» в МЭШ
+(function initMeshErrorRecovery() {
+    const BTN_ID = 'mesh-error-recovery-btn';
+    let lastCheckAt = 0;
+    function checkErrorScreen() {
+        if (!document.body || document.getElementById(BTN_ID)) return;
+        const now = Date.now();
+        if (now - lastCheckAt < 2000) return;
+        lastCheckAt = now;
+        // На страницах с таблицей журнала экран ошибки не показывается — не сканируем большой DOM
+        if (document.querySelector('table')) return;
+        const bodyText = document.body.textContent || '';
+        if (!bodyText.includes('Ошибка получения данных') && !bodyText.includes('Произошла ошибка, но мы уже исправляем')) {
+            return;
+        }
+        const anchor = Array.from(document.querySelectorAll('p, div, span, h1, h2, h3'))
+            .find(el => el.children.length === 0 && (el.textContent || '').includes('Ошибка получения данных'));
+        const host = anchor?.parentElement || document.body;
+
+        const btn = document.createElement('button');
+        btn.id = BTN_ID;
+        btn.type = 'button';
+        btn.textContent = '🧹 Сбросить кэш и куки МЭШ и обновить';
+        btn.style.cssText = 'margin-top:16px;padding:10px 18px;border-radius:10px;border:none;background:#2563eb;color:#fff;font-size:13px;font-weight:600;cursor:pointer;box-shadow:0 4px 12px rgba(37,99,235,0.3);display:inline-flex;align-items:center;gap:8px;';
+        btn.addEventListener('click', () => {
+            btn.disabled = true;
+            btn.textContent = '⏳ Очистка кэша и кук МЭШ...';
+            try { sessionStorage.clear(); } catch {}
+            chrome.runtime.sendMessage({ action: 'clearMeshSiteData' }, () => {
+                window.location.reload();
+            });
+        });
+        host.appendChild(btn);
+    }
+    document.addEventListener('SpeedmeshDOMReady', checkErrorScreen);
+    setTimeout(checkErrorScreen, 1500);
+})();

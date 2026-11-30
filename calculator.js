@@ -8,7 +8,6 @@
     const style = document.createElement('style');
     style.textContent = `
         .mesh-avg-cell *[class*="auto-grade"], .mesh-avg-cell *[id*="auto-grade"] { display: none !important; }
-        .mesh-avg-cell { position: relative; z-index: 50; }
         /* ВАЖНО: Отключаем перехват мыши у самого окна калькулятора, чтобы оно не моргало */
         #mesh-grade-calculator { pointer-events: none !important; } 
     `;

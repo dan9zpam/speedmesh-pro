@@ -13,9 +13,14 @@
     "activeTab",
     "scripting",
     "cookies",
+    "browsingData",
+    "sidePanel",
     "alarms",
     "notifications"
   ],
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
   "action": {
     "default_popup": "popup.html",
     "default_icon": {
@@ -106,7 +111,8 @@
   ],
   "host_permissions": [
     "*://*.school.mos.ru/*",
-    "*://*.dnevnik.mos.ru/*"
+    "*://*.dnevnik.mos.ru/*",
+    "https://generativelanguage.googleapis.com/*"
   ],
   "background": {
     "service_worker": "background.js"

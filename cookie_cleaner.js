@@ -3,6 +3,7 @@ const CLEANUP_ALARM = 'mesh-cookie-cleanup';
 const SETTINGS_KEY = 'meshCookieCleanup';
 const ALLOWED_HOURS = [0, 1, 6, 12, 24, 168];
 const MESH_DOMAINS = ['school.mos.ru', 'dnevnik.mos.ru'];
+const MESH_ORIGINS = ['https://school.mos.ru', 'https://dnevnik.mos.ru'];
 let queue = Promise.resolve();
 
 function serial(task) {
@@ -43,7 +44,7 @@ async function schedule(settings) {
     }
 }
 
-async function clearCookies(settings) {
+async function clearCookies(settings, { includeHttpCache = false } = {}) {
     let removed = 0;
     let failed = 0;
     for (const domain of MESH_DOMAINS) {
@@ -76,8 +77,39 @@ async function clearCookies(settings) {
             }
         }
     }
+    let siteDataCleared = false;
+    let httpCacheCleared = false;
+    if (chrome.browsingData && typeof chrome.browsingData.remove === 'function') {
+        // Chrome API поддерживает origins для cacheStorage/indexedDB/localStorage/serviceWorkers, но НЕ для cache!
+        try {
+            await chrome.browsingData.remove(
+                { origins: MESH_ORIGINS },
+                {
+                    cacheStorage: true,
+                    indexedDB: true,
+                    localStorage: true,
+                    serviceWorkers: true
+                }
+            );
+            siteDataCleared = true;
+        } catch (error) {
+            console.warn('MESH site data cleanup failed:', error);
+        }
+        if (includeHttpCache) {
+            try {
+                if (typeof chrome.browsingData.removeCache === 'function') {
+                    await chrome.browsingData.removeCache({ since: Date.now() - 24 * 3600000 });
+                } else {
+                    await chrome.browsingData.remove({ since: Date.now() - 24 * 3600000 }, { cache: true });
+                }
+                httpCacheCleared = true;
+            } catch (error) {
+                console.warn('MESH HTTP cache cleanup failed:', error);
+            }
+        }
+    }
     settings.deferred = false;
-    settings.last = { at: Date.now(), removed, failed };
+    settings.last = { at: Date.now(), removed, failed, siteDataCleared, httpCacheCleared };
     settings.nextAt = settings.hours ? Date.now() + settings.hours * 3600000 : null;
     await saveSettings(settings);
     await schedule(settings);
@@ -129,7 +161,17 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
 });
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL('popup.html')) return;
+    if (sender.id !== chrome.runtime.id) return;
+    const isPopup = sender.url === chrome.runtime.getURL('popup.html');
+    const isMeshTab = isMeshUrl(sender.tab?.url || sender.url);
+    if (message?.action === 'clearMeshSiteData' && isMeshTab) {
+        serial(async () => {
+            const settings = await clearCookies(await getSettings(), { includeHttpCache: true });
+            return { ok: true, ...settings };
+        }).then(sendResponse, error => sendResponse({ ok: false, error: error.message }));
+        return true;
+    }
+    if (!isPopup) return;
     if (!['getCookieCleanup', 'setCookieCleanup', 'clearMeshCookies'].includes(message?.action)) return;
     serial(async () => {
         let settings = await getSettings();
@@ -140,7 +182,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             settings.nextAt = settings.hours ? Date.now() + settings.hours * 3600000 : null;
             await saveSettings(settings);
         }
-        if (message.action === 'clearMeshCookies') settings = await clearCookies(settings);
+        if (message.action === 'clearMeshCookies') settings = await clearCookies(settings, { includeHttpCache: true });
         else await schedule(settings);
         return { ok: true, ...settings };
     }).then(sendResponse, error => sendResponse({ ok: false, error: error.message }));

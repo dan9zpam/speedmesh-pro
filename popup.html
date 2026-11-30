@@ -8,6 +8,7 @@
  body[data-theme="light"] { --bg-main: #f1f5f9; --bg-card: #ffffff; --border: #cbd5e1; --text-main: #0f172a; --text-muted: #64748b; --input-bg: #f8fafc; --header-bg: #ffffff; --card-hover: #f8fafc; --gradient-start: #818cf8; --gradient-end: #6366f1; }
  body[data-theme="oled"] { --bg-main: #000000; --bg-card: #0a0a0a; --border: #222222; --text-main: #ffffff; --text-muted: #888888; --input-bg: #000000; --header-bg: #050505; --card-hover: #111111; --gradient-start: #818cf8; --gradient-end: #6366f1; }
  body[data-theme="synthwave"] { --bg-main: #2b213a; --bg-card: #1a1625; --border: #ff007f; --text-main: #00f3ff; --text-muted: #b8b0c4; --input-bg: #2b213a; --header-bg: #1a1625; --card-hover: #211b2f; --gradient-start: #ff007f; --gradient-end: #00f3ff; }
+ body[data-theme="crimson"] { --bg-main: #08080a; --bg-card: #120b0d; --border: #521c27; --text-main: #f5e8ea; --text-muted: #b88f96; --input-bg: #0c0709; --header-bg: #120b0d; --card-hover: #1d1014; --gradient-start: #ef4444; --gradient-end: #991b1b; }
 
  /* === Animations === */
  @keyframes fadeUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
@@ -23,7 +24,7 @@
  .version-badge { font-size: 9px; font-weight: 600; background: linear-gradient(135deg, var(--gradient-start), var(--gradient-end)); color: #fff; padding: 2px 7px; border-radius: 10px; letter-spacing: 0.5px; text-transform: none; }
  .top-buttons { display: flex; justify-content: center; gap: 8px; }
  .top-btn { flex: 1; background: var(--border); border: 1px solid var(--border); color: var(--text-main); padding: 6px 10px; border-radius: 6px; cursor: pointer; font-size: 11px; font-weight: 600; transition: 0.2s; text-decoration: none;}
- .top-btn:hover { border-color: #818cf8; filter: brightness(1.2); }
+ .top-btn:hover { border-color: var(--gradient-start); filter: brightness(1.2); }
  .content { padding: 10px; max-height: 500px; overflow-y: auto; }
 
  /* === 4. Section title with divider line === */
@@ -75,7 +76,7 @@
  ::-webkit-scrollbar { width: 5px; }
  ::-webkit-scrollbar-track { background: var(--bg-main); }
  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 10px; }
- button:focus-visible, a:focus-visible, input:focus-visible + .slider { outline: 2px solid #818cf8; outline-offset: 3px; }
+ button:focus-visible, a:focus-visible, input:focus-visible + .slider { outline: 2px solid var(--gradient-start); outline-offset: 3px; }
  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
  </style>
 </head>
@@ -87,6 +88,7 @@
  <button id="btn-trophies" class="top-btn"> Зал Славы</button>
  <button id="btn-rollback" class="top-btn" style="color: #ef4444; border-color: rgba(239, 68, 68, 0.3);"> Откат</button>
  </div>
+ <button id="btn-sidepanel" class="top-btn" style="width:100%; background: linear-gradient(135deg, var(--gradient-start), var(--gradient-end)); color:#fff; border:none; padding:8px 10px; font-size:12px;">✨ Открыть MeshChrome AI (боковая панель)</button>
  </div>
  <div id="update-banner" style="display:none; background: linear-gradient(90deg, #ef4444, #f43f5e); color: white; padding: 10px; text-align: center; font-size: 11px; font-weight: bold; border-radius: 8px; margin: 10px 15px 0; cursor: pointer; box-shadow: 0 4px 10px rgba(239, 68, 68, 0.4); animation: pulse 2s infinite;">🚀 Доступна новая версия! Нажмите, чтобы обновиться.</div>
  <style>@keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.8; } 100% { opacity: 1; } }</style>
@@ -97,6 +99,7 @@
  <div class="card-header"><div class="card-title"> Тема меню</div></div>
  <select id="menuTheme" class="premium-input" style="cursor: pointer; margin-top: 8px;">
  <option value="dark"> Dark Pro (Темная)</option>
+ <option value="crimson"> Чёрно-красная (Crimson)</option>
  <option value="light"> Light Mode (Светлая)</option>
  <option value="oled"> OLED Black (Глубокий черный)</option>
  <option value="synthwave"> Synthwave (Ретро-Неон)</option>
@@ -172,6 +175,7 @@
  <input type="text" id="timerNote" class="premium-input" placeholder="Заметка (напр. Каб. 412)">
  <select id="timerTheme" class="premium-input" style="cursor: pointer;">
  <option value="default"> Неоновый космос</option>
+ <option value="crimson"> Чёрно-красная (Crimson)</option>
  <option value="minimal"> Светлый минимализм</option>
  <option value="hacker"> Матрица</option>
  </select>

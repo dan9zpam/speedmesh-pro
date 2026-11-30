@@ -115,3 +115,57 @@ test('interval validation and restoration retain due time and deferred state', a
     s.tabs = [{ url: 'https://evilschool.mos.ru/' }]; await s.fire();
     assert.equal(s.removed.length, 4);
 });
+
+test('clearMeshSiteData clears cookies and browsingData for MESH tabs only', async () => {
+    let now = 1000000;
+    const state = { data: {}, alarms: {}, tabs: [], removed: [], browsingDataCalls: [], events: {} };
+    const event = name => ({ addListener: fn => { state.events[name] = fn; } });
+    const chrome = {
+        storage: { local: {
+            get: async key => ({ [key]: state.data[key] }),
+            set: async values => Object.assign(state.data, JSON.parse(JSON.stringify(values)))
+        } },
+        alarms: {
+            get: async name => state.alarms[name],
+            create: async (name, value) => { state.alarms[name] = { scheduledTime: value.when }; },
+            clear: async name => { delete state.alarms[name]; },
+            onAlarm: event('alarm')
+        },
+        tabs: { query: async () => state.tabs, onRemoved: event('removed'), onUpdated: event('updated') },
+        runtime: {
+            id: 'test', getURL: name => 'chrome-extension://test/' + name,
+            onMessage: event('message'), onStartup: event('startup'), onInstalled: event('installed')
+        },
+        cookies: {
+            getAll: async ({ domain }) => [{ domain: '.' + domain, path: '/', name: 'auth', storeId: '0' }],
+            remove: async details => { state.removed.push(details); return details; }
+        },
+        browsingData: {
+            remove: async (opts, types) => { state.browsingDataCalls.push({ opts, types }); }
+        }
+    };
+    vm.runInNewContext(source, { chrome, console, URL, Date: { now: () => now } });
+    await new Promise(r => setImmediate(r));
+
+    // Сторонний сайт не может дернуть очистку
+    const foreignRet = state.events.message({ action: 'clearMeshSiteData' }, {
+        id: 'test', tab: { url: 'https://example.com/' }
+    }, () => {});
+    assert.equal(foreignRet, undefined);
+    assert.equal(state.browsingDataCalls.length, 0);
+
+    // Вкладка МЭШ может вызвать полную очистку кук и кэша МЭШ
+    const res = await new Promise(resolve => {
+        assert.equal(state.events.message({ action: 'clearMeshSiteData' }, {
+            id: 'test', tab: { url: 'https://school.mos.ru/spo/teacher/account/desktop' }
+        }, resolve), true);
+    });
+    assert.equal(res.ok, true);
+    assert.equal(res.last.siteDataCleared, true);
+    assert.equal(res.last.httpCacheCleared, true);
+    assert.equal(state.browsingDataCalls.length, 2);
+    assert.deepEqual(Array.from(state.browsingDataCalls[0].opts.origins), ['https://school.mos.ru', 'https://dnevnik.mos.ru']);
+    assert.equal(state.browsingDataCalls[0].types.cache, undefined);
+    assert.equal(state.browsingDataCalls[0].types.localStorage, true);
+    assert.equal(state.browsingDataCalls[1].types.cache, true);
+});

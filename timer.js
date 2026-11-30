@@ -89,6 +89,12 @@
             breakDot: '#ff79c6', breakBar: 'rgba(255, 121, 198, 0.3)', lessonDot: '#50fa7b', lessonBar: 'rgba(80, 250, 123, 0.3)',
             warnDot: '#ff5555', warnBar: 'rgba(255, 85, 85, 0.4)', specDot: '#f1fa8c', specBar: 'rgba(241, 250, 140, 0.3)',
             idleDot: '#6272a4', idleBar: 'rgba(98, 114, 164, 0.3)', noteBg: 'rgba(40, 42, 54, 0.85)', noteBorder: '1px solid #bd93f9', noteText: '#f8f8f2'
+        },
+        crimson: {
+            bg: 'rgba(18, 11, 13, 0.92)', border: '1px solid #521c27', text: '#f5e8ea', infoText: '#b88f96',
+            breakDot: '#f87171', breakBar: 'rgba(248, 113, 113, 0.25)', lessonDot: '#34d399', lessonBar: 'rgba(52, 211, 153, 0.22)',
+            warnDot: '#ef4444', warnBar: 'rgba(239, 68, 68, 0.35)', specDot: '#fbbf24', specBar: 'rgba(251, 191, 36, 0.25)',
+            idleDot: '#966b72', idleBar: 'rgba(150, 107, 114, 0.22)', noteBg: 'rgba(29, 16, 20, 0.92)', noteBorder: '1px solid #ef4444', noteText: '#f5e8ea'
         }
     };
 
@@ -209,6 +215,7 @@
                 <label style="color:#aaa; font-size:10px; display:flex; justify-content:space-between; align-items:center;">Стиль: 
                     <select id="mesh-timer-theme-select" style="background:#0f172a; color:white; border:1px solid #334; border-radius:4px; font-size:10px; padding:2px; cursor:pointer;">
                         <option value="default">Неоновый космос</option>
+                        <option value="crimson">Чёрно-красная (Crimson)</option>
                         <option value="minimal">Светлый минимализм</option>
                         <option value="hacker">Матрица</option>
 <option value="apple_light">Apple Glass (Светлая)</option>
