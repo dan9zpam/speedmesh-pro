@@ -6,6 +6,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const SNAPSHOTS_KEY = 'meshChromeSnapshots';
     const CURATOR_KEY = 'meshChromeCuratorGroups';
     const AUTOSCAN_KEY = 'meshChromeAutoScan';
+    const KNOWLEDGE_KEY = 'meshChromeKnowledge';
 
     const setupBox = document.getElementById('setup-box');
     const toggleSetupBtn = document.getElementById('toggle-setup');
@@ -304,6 +305,46 @@ document.addEventListener('DOMContentLoaded', () => {
         quickStatsEl.classList.add('visible');
     }
 
+    async function saveToKnowledgeCache(data) {
+        const entry = bridge.buildKnowledgeEntry(data);
+        if (!entry) return;
+        const stored = (await chrome.storage.local.get([KNOWLEDGE_KEY]))?.[KNOWLEDGE_KEY] || { journals: {}, apiGroups: {} };
+        if (!stored.journals) stored.journals = {};
+        stored.journals[entry.key] = entry;
+        // Ограничиваем кэш 30 последними страницами
+        const keys = Object.keys(stored.journals);
+        if (keys.length > 30) {
+            keys.sort((a, b) => (stored.journals[a].updatedAt || 0) - (stored.journals[b].updatedAt || 0));
+            for (const oldKey of keys.slice(0, keys.length - 30)) {
+                delete stored.journals[oldKey];
+            }
+        }
+        await chrome.storage.local.set({ [KNOWLEDGE_KEY]: stored });
+    }
+
+    async function fetchLiveGroupFromAnyMeshTab(groupName) {
+        try {
+            const tabs = await chrome.tabs.query({ url: ['*://school.mos.ru/*', '*://*.school.mos.ru/*'] });
+            const targetTab = tabs.find(t => t.active && !t.discarded) || tabs.find(t => !t.discarded);
+            if (!targetTab?.id) return null;
+            const res = await chrome.scripting.executeScript({
+                target: { tabId: targetTab.id },
+                func: bridge.fetchGroupDataFromMeshApi,
+                args: [groupName]
+            });
+            const data = res?.[0]?.result || null;
+            if (data?.found) {
+                const stored = (await chrome.storage.local.get([KNOWLEDGE_KEY]))?.[KNOWLEDGE_KEY] || { journals: {}, apiGroups: {} };
+                if (!stored.apiGroups) stored.apiGroups = {};
+                stored.apiGroups[bridge.normalizeGroupToken(groupName)] = data;
+                await chrome.storage.local.set({ [KNOWLEDGE_KEY]: stored });
+            }
+            return data;
+        } catch {
+            return null;
+        }
+    }
+
     async function updateSnapshotsAndDynamics(data) {
         const key = bridge.getJournalKey(data.url, data.title);
         const stored = (await chrome.storage.local.get([SNAPSHOTS_KEY]))?.[SNAPSHOTS_KEY] || {};
@@ -345,6 +386,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const count = rawContext.students?.length || 0;
             const topicsCount = rawContext.topics?.length || 0;
             simMarks = [];
+            saveToKnowledgeCache(rawContext).catch(() => {});
             if (count > 0) {
                 currentDynamics = await updateSnapshotsAndDynamics(rawContext);
                 populateStudentSelect(rawContext);
@@ -761,6 +803,49 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!rawContext) {
             await scanActiveTab();
         }
+
+        // Проверяем, спрашивает ли пользователь про ДРУГУЮ (неоткрытую) группу
+        const localStore = await chrome.storage.local.get([KNOWLEDGE_KEY, 'meshMentorLastSummary', 'meshAbsenceMonitorState']);
+        let resolved = bridge.resolveContextForQuery(text, {
+            activeData: rawContext,
+            knowledge: localStore?.[KNOWLEDGE_KEY] || null,
+            mentorSummary: localStore?.meshMentorLastSummary || null,
+            monitorState: localStore?.meshAbsenceMonitorState || null,
+            curatorGroups
+        });
+
+        if (resolved.mode === 'cross-group') {
+            appendMessage('user', text);
+            const placeholder = appendMessage('assistant', `Подтягиваю данные по группе ${resolved.requestedGroup}...`);
+            setBusy(true);
+            try {
+                if (resolved.needsLiveFetch) {
+                    const liveGroupData = await fetchLiveGroupFromAnyMeshTab(resolved.requestedGroup);
+                    resolved = bridge.resolveContextForQuery(text, {
+                        activeData: rawContext,
+                        knowledge: (await chrome.storage.local.get([KNOWLEDGE_KEY]))?.[KNOWLEDGE_KEY] || localStore?.[KNOWLEDGE_KEY] || null,
+                        mentorSummary: localStore?.meshMentorLastSummary || null,
+                        monitorState: localStore?.meshAbsenceMonitorState || null,
+                        liveGroupData,
+                        curatorGroups
+                    });
+                }
+                // Сбрасываем сессию Nano, чтобы предыдущая открытая группа не смешивалась с запрошенной
+                destroyNanoSession();
+                const crossPrompt = `ФАКТЫ:\n${resolved.contextText}\n\nВОПРОС ПРЕПОДАВАТЕЛЯ: ${text}\nОтветь кратко, без смайликов и строго по фактам группы ${resolved.requestedGroup}.`;
+                const reply = await callChromeLocalAi(crossPrompt, placeholder);
+                placeholder.textContent = reply || 'Пустой ответ от Gemini Nano.';
+                chatHistory = [{ q: text, a: reply }];
+            } catch (err) {
+                destroyNanoSession();
+                placeholder.parentElement.classList.add('error');
+                placeholder.textContent = err.message;
+            } finally {
+                setBusy(false);
+            }
+            return;
+        }
+
         if (!rawContext) return;
 
         const intent = bridge.detectIntent(text);

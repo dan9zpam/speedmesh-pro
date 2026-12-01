@@ -238,11 +238,12 @@
             '',
             'Строгие правила точности (самопроверка перед ответом):',
             '1. Отвечай ТОЛЬКО на русском языке, без смайликов, без вводных фраз («Конечно!», «Вот анализ:») и без канцелярита.',
-            '2. Опирайся строго на блок ФАКТЫ (таблицу журнала или содержимое открытой страницы). НЕ выдумывай фамилии, оценки, даты, пункты инструкций или поля форм.',
-            '3. НЕ пересчитывай средние баллы заново — бери готовые цифры из ФАКТОВ.',
-            '4. Если открыта не страница журнала (справка, расписание, форма), отвечай по тексту и разделам страницы; не пиши «журнал не найден», если вопрос касается самой страницы.',
-            '5. Если в какой-то категории данных нет — прямо напиши «нет».',
-            '6. Формат: короткие нумерованные списки и конкретные шаги (до 15 строк), сразу готовые к работе.'
+            '2. Опирайся строго на блок ФАКТЫ (таблицу журнала, подтянутые данные по группе или содержимое открытой страницы). НЕ выдумывай фамилии, оценки, даты, пункты инструкций или поля форм.',
+            '3. КРИТИЧЕСКИ ВАЖНО: если пользователь спрашивает про конкретную группу (например ИСП2311), отвечай СТРОГО по данным этой группы. НИКОГДА не подставляй данные другой группы (например РУ1111). Если в ФАКТАХ написано, что данных по запрошенной группе нет — честно сообщи об этом.',
+            '4. НЕ пересчитывай средние баллы заново — бери готовые цифры из ФАКТОВ.',
+            '5. Если открыта не страница журнала (справка, расписание, форма), отвечай по тексту и разделам страницы; не пиши «журнал не найден», если вопрос касается самой страницы.',
+            '6. Если в какой-то категории данных нет — прямо напиши «нет».',
+            '7. Формат: короткие нумерованные списки и конкретные шаги (до 15 строк), сразу готовые к работе.'
         ].join('\n');
     }
 
@@ -955,6 +956,261 @@
         };
     }
 
+    function normalizeGroupToken(value) {
+        return String(value || '').toUpperCase().replace(/[\s._-]/g, '');
+    }
+
+    function extractGroupMentions(text) {
+        const str = String(text || '').toUpperCase();
+        const matches = str.match(/[А-ЯЁA-Z]{2,5}[-]?\d{2,4}(?:-\d{2})?/g) || [];
+        const out = [];
+        const seen = new Set();
+        for (const raw of matches) {
+            if (/^(?:ДУП|МДК|ОП|УП|ПП|ФГОС|СПО|МЭШ|ЦДЗ|HTTP|HTML|JSON|CSV|PDF)/i.test(raw)) continue;
+            const norm = normalizeGroupToken(raw);
+            if (!seen.has(norm)) {
+                seen.add(norm);
+                out.push({ raw, norm, base: normalizeGroupToken(raw.split('-')[0]) });
+            }
+        }
+        return out;
+    }
+
+    function groupTokensMatch(a, b) {
+        const na = normalizeGroupToken(a);
+        const nb = normalizeGroupToken(b);
+        if (!na || !nb) return false;
+        if (na === nb) return true;
+        const ba = normalizeGroupToken(String(a || '').split(/[-./]/)[0]);
+        const bb = normalizeGroupToken(String(b || '').split(/[-./]/)[0]);
+        return (ba && bb && ba === bb) || na.startsWith(nb) || nb.startsWith(na);
+    }
+
+    function buildKnowledgeEntry(data, timestamp = Date.now()) {
+        if (!data) return null;
+        const key = getJournalKey(data.url, data.title);
+        const groupMentions = extractGroupMentions(`${data.title || ''} ${data.url || ''}`);
+        return {
+            key,
+            title: data.title || 'МЭШ',
+            url: data.url || '',
+            pageType: data.pageType || 'general',
+            groups: groupMentions.map(g => g.raw),
+            updatedAt: timestamp,
+            studentsCount: Array.isArray(data.students) ? data.students.length : 0,
+            students: Array.isArray(data.students) ? data.students.slice(0, 60) : [],
+            topics: Array.isArray(data.topics) ? data.topics.slice(0, 20) : [],
+            compact: formatCompactForNano(data)
+        };
+    }
+
+    function resolveContextForQuery(question, { activeData = null, knowledge = null, mentorSummary = null, monitorState = null, liveGroupData = null, curatorGroups = [] } = {}) {
+        const mentionedGroups = extractGroupMentions(question);
+        const activeGroupMentions = activeData ? extractGroupMentions(`${activeData.title || ''} ${activeData.url || ''}`) : [];
+
+        // Проверяем, спрашивает ли пользователь про ДРУГУЮ группу (не ту, что открыта на вкладке)
+        const requestedGroup = mentionedGroups.length > 0 ? mentionedGroups[0] : null;
+        const matchesActive = !requestedGroup || activeGroupMentions.some(ag => groupTokensMatch(ag.raw, requestedGroup.raw));
+
+        if (!requestedGroup || matchesActive) {
+            return {
+                mode: 'active',
+                requestedGroup: requestedGroup?.raw || null,
+                needsLiveFetch: false,
+                contextText: formatCompactForNano(activeData, { curatorGroups }),
+                matchedData: activeData
+            };
+        }
+
+        // Пользователь спрашивает про НЕоткрытую группу (например ИСП2311 при открытой РУ1111)
+        const targetRaw = requestedGroup.raw;
+        const parts = [`Запрошена группа: ${targetRaw} (открытая вкладка относится к другой группе — её данные исключены).`];
+        let foundAny = false;
+        let matchedStudentsData = null;
+
+        // 1. Проверяем сводную ведомость из mentor_journals.js
+        if (mentorSummary && groupTokensMatch(mentorSummary.courseName, targetRaw)) {
+            foundAny = true;
+            const reg = buildDebtorsRegistry(mentorSummary);
+            parts.push(formatDebtorsReport(reg));
+            if (Array.isArray(mentorSummary.students) && mentorSummary.students.length > 0) {
+                const avgList = mentorSummary.students
+                    .filter(s => s.overallAvg !== null && s.overallAvg !== undefined)
+                    .map(s => s.overallAvg);
+                const mean = avgList.length ? (avgList.reduce((a, b) => a + b, 0) / avgList.length).toFixed(2).replace('.', ',') : '—';
+                parts.push(`Сводка по всем предметам ${mentorSummary.courseName}: студентов ${mentorSummary.students.length}, общий ср. балл ${mean}.`);
+            }
+        }
+
+        // 2. Проверяем кэш ранее открытых журналов этой группы
+        const cachedJournals = Object.values(knowledge?.journals || {})
+            .filter(j => (j.groups || []).some(g => groupTokensMatch(g, targetRaw)) || groupTokensMatch(j.title, targetRaw))
+            .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+        if (cachedJournals.length > 0) {
+            foundAny = true;
+            matchedStudentsData = cachedJournals[0];
+            cachedJournals.slice(0, 3).forEach(j => {
+                parts.push(`[Кэш журнала] ${j.compact}`);
+            });
+        }
+
+        // 3. Проверяем кэш или свежие данные из API МЭШ (неоткрытая страница)
+        const apiData = liveGroupData || (knowledge?.apiGroups || {})[requestedGroup.norm] || (knowledge?.apiGroups || {})[requestedGroup.base] || null;
+        if (apiData && apiData.found) {
+            foundAny = true;
+            parts.push(`[Данные из API МЭШ по группе ${apiData.groupName || targetRaw}]:`);
+            if (Array.isArray(apiData.subjects) && apiData.subjects.length) {
+                parts.push(`Дисциплины (${apiData.subjects.length}): ${apiData.subjects.slice(0, 12).join('; ')}`);
+            }
+            if (Array.isArray(apiData.students) && apiData.students.length) {
+                parts.push(`Состав группы (${apiData.students.length} студ.): ${apiData.students.slice(0, 35).join(', ')}`);
+            }
+            if (Array.isArray(apiData.todayUnexcused)) {
+                parts.push(apiData.todayUnexcused.length > 0
+                    ? `Сегодня отсутствуют без уважительной причины (н — ${apiData.todayUnexcused.length}): ${apiData.todayUnexcused.join(', ')}`
+                    : 'Сегодня пропусков «н» по API МЭШ не зафиксировано.');
+            }
+            if (Array.isArray(apiData.todayExcused) && apiData.todayExcused.length > 0) {
+                parts.push(`Сегодня по уважительной причине / болезни (${apiData.todayExcused.length}): ${apiData.todayExcused.join(', ')}`);
+            }
+        }
+
+        // 4. Проверяем фоновый монитор пропусков
+        if (monitorState && groupTokensMatch(monitorState.groupName, targetRaw)) {
+            foundAny = true;
+            const summary = buildMaxAbsenceSummary({ curatorGroups: [targetRaw], monitorState });
+            parts.push(summary.text);
+        }
+
+        // 5. Если в вопросе упомянут конкретный студент этой группы, добавляем его карточку
+        if (matchedStudentsData) {
+            const mentioned = findMentionedStudents(question, matchedStudentsData);
+            if (mentioned.length > 0) {
+                parts.push('Детально по упомянутым студентам:\n' + mentioned.map(formatStudentCard).join('\n'));
+            }
+        }
+
+        if (!foundAny) {
+            parts.push(`Данные по группе ${targetRaw} пока не найдены ни в локальном кэше, ни в API МЭШ. Открой любой журнал ${targetRaw} или запусти сбор сводной ведомости в разделе «Журналы группы».`);
+        }
+
+        return {
+            mode: 'cross-group',
+            requestedGroup: targetRaw,
+            needsLiveFetch: !liveGroupData && (!apiData || (Date.now() - (apiData.at || 0)) > 15 * 60 * 1000),
+            foundAny,
+            contextText: parts.join('\n\n'),
+            matchedData: matchedStudentsData
+        };
+    }
+
+    // Самодостаточная функция для chrome.scripting.executeScript: тихо подтягивает данные неоткрытой группы из API МЭШ
+    async function fetchGroupDataFromMeshApi(groupName) {
+        const API = 'https://school.mos.ru/api/profeducation/';
+        const normalize = v => String(v || '').toUpperCase().replace(/[\s._-]/g, '');
+        const listOf = v => Array.isArray(v) ? v : (v?.items ?? v?.payload ?? v?.data ?? []);
+        const target = normalize(groupName);
+        if (!target) return { found: false, error: 'Пустое название группы' };
+
+        const stored = JSON.parse(sessionStorage.getItem('MESH_AUTH_HEADERS') || sessionStorage.getItem('MESH_KTP_HEADERS') || '{}');
+        const headers = new Headers({ Accept: 'application/json', 'x-mes-subsystem': 'journalw' });
+        for (const [k, v] of Object.entries(stored)) {
+            if (['authorization', 'profile-id', 'aid', 'x-mes-hostid', 'x-mes-roleid', 'x-mes-role'].includes(k.toLowerCase())) {
+                headers.set(k, v);
+            }
+        }
+        const getCookie = name => {
+            const m = document.cookie.match(new RegExp('(?:^|; )' + name + '=([^;]*)'));
+            return m ? decodeURIComponent(m[1]) : '';
+        };
+        if (!headers.has('authorization') && getCookie('aupd_token')) {
+            headers.set('authorization', 'Bearer ' + getCookie('aupd_token'));
+        }
+        if (!headers.has('profile-id')) {
+            headers.set('profile-id', getCookie('profile_id') || localStorage.getItem('MES_API_PROFILE_ID') || '');
+        }
+        const year = headers.get('aid') || getCookie('aid') || localStorage.getItem('MES_API_YEAR_ID') || '';
+        if (!headers.has('authorization') || !headers.get('profile-id')) {
+            return { found: false, error: 'Нет токена авторизации МЭШ в текущей вкладке' };
+        }
+
+        const signal = AbortSignal.timeout(15000);
+        async function apiGet(path, params) {
+            const url = new URL(API + path);
+            if (params) url.search = new URLSearchParams(params);
+            const res = await fetch(url, { headers, signal, cache: 'no-store', credentials: 'include' });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            return listOf(await res.json());
+        }
+
+        let allGroups = [];
+        try { allGroups = listOf(JSON.parse(sessionStorage.getItem('MESH_MENTOR_GROUPS') || '[]')); } catch {}
+        if (allGroups.length === 0 && year) {
+            try { allGroups = await apiGet('plan/teacher/v1/groups', { academic_year_id: year }); } catch {}
+        }
+
+        const matchesGroup = g => {
+            const names = [g.class_unit_name, g.short_name, g.name];
+            return names.some(n => {
+                const nn = normalize(n);
+                const base = normalize(String(n || '').split(/[-./\s]/)[0]);
+                return nn === target || base === target || nn.includes(target);
+            });
+        };
+
+        const seed = allGroups.find(g => matchesGroup(g) && (g.class_unit_ids?.length || g.class_unit_id));
+        if (!seed) {
+            return { found: false, groupName, error: `Группа ${groupName} не найдена в списке групп МЭШ` };
+        }
+
+        const classId = String(seed.class_unit_ids?.[0] || seed.class_unit_id);
+        const effYear = String(seed.academic_year_id || year);
+        const groups = effYear ? await apiGet('plan/teacher/v1/groups', { academic_year_id: effYear, class_unit_ids: classId }).catch(() => []) : [];
+        const subjects = [...new Set(groups.map(g => g.subject_name || g.name).filter(Boolean))];
+        const groupIds = [...new Set(groups.map(g => g.id).filter(Boolean))];
+
+        const roster = effYear
+            ? await apiGet('core/teacher/v1/student_profiles', { academic_year_id: effYear, class_unit_ids: classId, with_deleted: 'false', with_archived_groups: 'false', per_page: '200', page: '1' }).catch(() => [])
+            : [];
+        const studentMap = new Map(roster.map(s => [
+            String(s.id),
+            [s.last_name, s.first_name, s.middle_name].filter(Boolean).join(' ') || s.short_name || s.name || `Студент ${s.id}`
+        ]));
+
+        const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Moscow', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+        const dateRu = day.split('-').reverse().join('.');
+        const todayUnexcused = new Set();
+        const todayExcused = new Set();
+        if (groupIds.length && effYear) {
+            const att = await apiGet('core/teacher/v1/attendances', {
+                group_ids: groupIds.join(','),
+                class_level_id: String(seed.class_level_id || ''),
+                academic_year_id: effYear,
+                start_at: dateRu,
+                stop_at: dateRu,
+                per_page: '500',
+                page: '1'
+            }).catch(() => []);
+            for (const row of att) {
+                const name = studentMap.get(String(row.student_profile_id));
+                if (!name) continue;
+                if (Number(row.absence_reason_id) === 2) todayUnexcused.add(name);
+                else todayExcused.add(name);
+            }
+        }
+
+        return {
+            found: true,
+            at: Date.now(),
+            groupName: seed.class_unit_name || seed.short_name || groupName,
+            classId,
+            subjects,
+            students: [...studentMap.values()].sort((a, b) => a.localeCompare(b, 'ru')),
+            todayUnexcused: [...todayUnexcused],
+            todayExcused: [...todayExcused]
+        };
+    }
+
     return {
         anonymizeJournalData,
         restoreNames,
@@ -986,6 +1242,12 @@
         buildMaxAbsenceSummary,
         buildDebtorsRegistry,
         formatDebtorsReport,
+        normalizeGroupToken,
+        extractGroupMentions,
+        groupTokensMatch,
+        buildKnowledgeEntry,
+        resolveContextForQuery,
+        fetchGroupDataFromMeshApi,
         extractJournalFromPage,
         extractPageContext: extractJournalFromPage
     };

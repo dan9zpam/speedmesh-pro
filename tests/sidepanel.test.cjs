@@ -310,3 +310,61 @@ test('grade simulator, journal audit, batch parent notices, MAX absence summary 
     assert.equal(registry.debtors[0].failedCount, 2);
     assert.ok(bridge.formatDebtorsReport(registry).includes('долги (2): ОП.09 (2,40); ДУП.02 (2,60)'));
 });
+
+test('cross-group query about ИСП2311 while РУ1111 tab is open excludes РУ1111 and resolves ИСП2311 from cache/API/summary', () => {
+    const activeRu1111 = {
+        title: 'Журнал ДУП.02 / РУ1111-26',
+        url: 'https://school.mos.ru/spo/teacher/study-process/journal/my/566120',
+        pageType: 'journal',
+        students: [
+            { name: 'Чужой Студент РУ1111', avg: '5,00', marks: [5, 5, 5], absences: 0, excused: 0 }
+        ]
+    };
+    const ispJournal = {
+        title: 'Журнал ОП.09 / ИСП2311',
+        url: 'https://school.mos.ru/spo/teacher/study-process/journal/my/999001',
+        pageType: 'journal',
+        students: [
+            { name: 'Петров ИСП2311', avg: '2,80', marks: [2, 3, 3], absences: 4, excused: 0 }
+        ]
+    };
+    const knowledge = {
+        journals: {
+            'https://school.mos.ru/spo/teacher/study-process/journal/my/999001': bridge.buildKnowledgeEntry(ispJournal)
+        },
+        apiGroups: {}
+    };
+    const liveGroupData = {
+        found: true,
+        at: Date.now(),
+        groupName: 'ИСП2311',
+        subjects: ['ОП.09 Компьютерные сети', 'МДК.01.01'],
+        students: ['Петров ИСП2311', 'Сидоров ИСП2311'],
+        todayUnexcused: ['Петров ИСП2311'],
+        todayExcused: []
+    };
+
+    const resolved = bridge.resolveContextForQuery('Что с успеваемостью и пропусками у ИСП2311?', {
+        activeData: activeRu1111,
+        knowledge,
+        liveGroupData
+    });
+
+    assert.equal(resolved.mode, 'cross-group');
+    assert.equal(resolved.requestedGroup, 'ИСП2311');
+    assert.equal(resolved.foundAny, true);
+    assert.ok(!resolved.contextText.includes('Чужой Студент РУ1111'), 'must never leak active РУ1111 students into ИСП2311 answer');
+    assert.ok(resolved.contextText.includes('Петров ИСП2311'));
+    assert.ok(resolved.contextText.includes('ОП.09 Компьютерные сети'));
+
+    // Если данных по запрошенной группе нет — также не подставляет РУ1111
+    const missing = bridge.resolveContextForQuery('Покажи сводку по ПКС999', {
+        activeData: activeRu1111,
+        knowledge
+    });
+    assert.equal(missing.mode, 'cross-group');
+    assert.equal(missing.foundAny, false);
+    assert.equal(missing.needsLiveFetch, true);
+    assert.ok(!missing.contextText.includes('Чужой Студент РУ1111'));
+    assert.ok(missing.contextText.includes('пока не найдены'));
+});
