@@ -100,10 +100,10 @@ test('extractJournalFromPage parses SPO journal table with topics, weighted mark
     }
 });
 
-test('manifest configures local-only side_panel without external cloud AI host permissions', () => {
+test('manifest stays local-only without sidePanel or external cloud AI host permissions', () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '../manifest.json'), 'utf8'));
-    assert.ok(manifest.permissions.includes('sidePanel'));
-    assert.equal(manifest.side_panel?.default_path, 'sidepanel.html');
+    assert.ok(!manifest.permissions.includes('sidePanel'));
+    assert.equal(manifest.side_panel, undefined);
     assert.ok(!manifest.host_permissions.includes('https://generativelanguage.googleapis.com/*'));
 });
 
@@ -479,10 +479,11 @@ test('summary markdown tables, parseMarkdownBlocks, table intent, compact toggle
     assert.equal(bridge.detectIntent('Сделай таблицу по сводке'), 'table');
     assert.ok(bridge.buildPresetPrompt('summary', data).includes('Markdown-таблица'));
 
-    const html = fs.readFileSync(path.join(__dirname, '../sidepanel.html'), 'utf8');
+    const tc = fs.readFileSync(path.join(__dirname, '../task_center.js'), 'utf8');
     const bg = fs.readFileSync(path.join(__dirname, '../background.js'), 'utf8');
-    assert.ok(html.includes('id="toggle-compact"'));
-    assert.ok(bg.includes('toggleMeshSidePanel'));
+    assert.ok(tc.includes('backdrop-filter:blur('));
+    assert.ok(tc.includes('--mesh-tc-glass-bg'));
+    assert.ok(!bg.includes('chrome.sidePanel'));
 });
 
 test('parseGradeCommand, matchLessonColumnsByDate and renderMarkdownInto work safely and accurately', () => {
@@ -599,4 +600,110 @@ test('characteristic and memo prompts use real journal stats and generic placeho
     assert.match(html, /class="char-tag"/);
     assert.match(html, /id="char-generate-btn"/);
     assert.match(html, /id="memo-btn"/);
+});
+
+test('Liquid Glass bottom hub toggles without sidePanel, edits/reorders/adds custom quick actions, and runs inline tools', () => {
+    const vm = require('node:vm');
+    const dom = new JSDOM('<!DOCTYPE html><html><body></body></html>', { url: 'https://school.mos.ru/spo/teacher/journal/1' });
+    const storageData = {
+        meshMentorLastSummary: {
+            courseName: 'ИС-21',
+            date: '01.12.2026',
+            subjects: ['ОП.05'],
+            students: [{ name: 'Петров Пётр', overallAvg: 2.4, subjects: { 'ОП.05': 2.4 } }]
+        }
+    };
+    const chromeMock = {
+        storage: {
+            local: {
+                get(keys, cb) {
+                    const out = {};
+                    const list = Array.isArray(keys) ? keys : [keys];
+                    for (const k of list) if (k in storageData) out[k] = storageData[k];
+                    if (cb) cb(out);
+                    return Promise.resolve(out);
+                },
+                set(obj, cb) {
+                    Object.assign(storageData, obj);
+                    if (cb) cb();
+                    return Promise.resolve();
+                }
+            }
+        }
+    };
+    const ctx = vm.createContext({
+        window: dom.window,
+        document: dom.window.document,
+        HTMLElement: dom.window.HTMLElement,
+        Event: dom.window.Event,
+        Blob: dom.window.Blob,
+        URL: dom.window.URL,
+        navigator: dom.window.navigator,
+        location: dom.window.location,
+        chrome: chromeMock,
+        console,
+        setTimeout,
+        clearTimeout
+    });
+    dom.window.MeshChromeBridge = Object.assign({}, bridge, {
+        extractPageContext: () => ({ title: 'ОП.05 / ИС-21', url: 'https://school.mos.ru/spo/teacher/journal/1', students: [] })
+    });
+    ctx.window = dom.window;
+
+    const tcCode = fs.readFileSync(path.join(__dirname, '..', 'task_center.js'), 'utf8');
+    vm.runInContext(tcCode, ctx);
+
+    const doc = dom.window.document;
+    const aiLauncher = doc.getElementById('mesh-ai-launcher');
+    const aiPopover = doc.getElementById('mesh-ai-popover');
+    const quickGrid = doc.getElementById('mesh-ai-quick-grid');
+    const editBtn = doc.getElementById('mesh-ai-edit-btn');
+    const editor = doc.getElementById('mesh-ai-editor');
+
+    assert.ok(aiLauncher && aiPopover && quickGrid);
+    assert.equal(aiPopover.hidden, true);
+
+    // 1. Clicking MeshChrome AI opens the Liquid Glass bottom hub directly (no side panel)
+    aiLauncher.click();
+    assert.equal(aiPopover.hidden, false);
+    assert.equal(aiLauncher.getAttribute('aria-expanded'), 'true');
+    const initialBtns = Array.from(quickGrid.querySelectorAll('.mesh-ai-quick-btn')).map(b => b.textContent);
+    assert.deepEqual(initialBtns, ['Сводка', 'Риски', 'Характеристика', 'Служебная', 'Идеи ДЗ', 'Должники']);
+
+    // 2. Inline characteristic panel opens cleanly on click
+    quickGrid.querySelector('[data-action-id="characteristic"]').click();
+    const charPanel = doc.getElementById('mesh-ai-char-panel');
+    assert.equal(charPanel.hidden, false);
+    assert.equal(charPanel.querySelectorAll('.mesh-ai-char-tag').length, 8);
+
+    // 3. Editor allows adding a custom button, disabling a default button, and persists to storage
+    editBtn.click();
+    assert.equal(editor.hidden, false);
+    assert.equal(charPanel.hidden, true);
+
+    doc.getElementById('mesh-ai-custom-label').value = 'Замечание';
+    doc.getElementById('mesh-ai-custom-prompt').value = 'Напиши вежливое замечание в дневник';
+    doc.getElementById('mesh-ai-custom-add').click();
+
+    const afterAddBtns = Array.from(quickGrid.querySelectorAll('.mesh-ai-quick-btn')).map(b => b.textContent);
+    assert.ok(afterAddBtns.includes('Замечание'));
+    assert.ok(Array.isArray(storageData.meshAiQuickActions));
+    assert.ok(storageData.meshAiQuickActions.some(a => a.kind === 'custom' && a.label === 'Замечание'));
+
+    // Toggle first checkbox off -> hides 'Сводка'
+    const firstCb = doc.querySelector('#mesh-ai-editor-list input[type="checkbox"]');
+    firstCb.checked = false;
+    firstCb.dispatchEvent(new dom.window.Event('change'));
+    const afterToggleBtns = Array.from(quickGrid.querySelectorAll('.mesh-ai-quick-btn')).map(b => b.textContent);
+    assert.ok(!afterToggleBtns.includes('Сводка'));
+
+    // Reset restores defaults
+    doc.getElementById('mesh-ai-editor-reset').click();
+    const afterResetBtns = Array.from(quickGrid.querySelectorAll('.mesh-ai-quick-btn')).map(b => b.textContent);
+    assert.deepEqual(afterResetBtns, ['Сводка', 'Риски', 'Характеристика', 'Служебная', 'Идеи ДЗ', 'Должники']);
+
+    // 4. Second click closes the hub
+    aiLauncher.click();
+    assert.equal(aiPopover.hidden, true);
+    dom.window.close();
 });

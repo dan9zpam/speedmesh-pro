@@ -1,4 +1,5 @@
-// Shared UI for operations in this MESH tab. Tasks are never replayed after reload.
+// Shared Liquid Glass bottom hub for MESH tasks & local Gemini Nano quick actions.
+// Tasks are never replayed after reload. No Chrome side panel is used.
 (function () {
     if (window.MeshTasks) return;
     const tasks = new Map();
@@ -6,6 +7,72 @@
     let root, launcher, drawer, list, controls, empty;
     const labels = { running: 'В работе', stopping: 'Останавливается', done: 'Готово', error: 'Ошибка', cancelled: 'Остановлено' };
     const active = task => task.status === 'running' || task.status === 'stopping';
+
+    const AI_ACTIONS_KEY = 'meshAiQuickActions';
+    const CURATOR_KEY = 'meshChromeCuratorGroups';
+
+    const DEFAULT_AI_ACTIONS = [
+        { id: 'summary', label: 'Сводка', kind: 'preset', enabled: true },
+        { id: 'risks', label: 'Риски', kind: 'preset', enabled: true },
+        { id: 'characteristic', label: 'Характеристика', kind: 'characteristic', enabled: true },
+        { id: 'memo', label: 'Служебная', kind: 'memo', enabled: true },
+        { id: 'homework', label: 'Идеи ДЗ', kind: 'preset', enabled: true },
+        { id: 'debtors', label: 'Должники', kind: 'debtors', enabled: true },
+        { id: 'table', label: 'Таблица', kind: 'preset', enabled: false },
+        { id: 'parent', label: 'Родителям', kind: 'preset', enabled: false },
+        { id: 'audit', label: 'Аудит', kind: 'audit', enabled: false },
+        { id: 'max', label: 'В MAX', kind: 'max', enabled: false },
+        { id: 'dynamics', label: 'Динамика', kind: 'preset', enabled: false }
+    ];
+
+    const CHAR_TAGS = [
+        'Активный',
+        'Спокойный',
+        'Староста',
+        'Участвует в мероприятиях',
+        'Неконфликтный',
+        'Опаздывает / пропуски',
+        'Слабая мотивация',
+        'Связь с родителями'
+    ];
+
+    function cloneDefaultActions() {
+        return DEFAULT_AI_ACTIONS.map(a => ({ ...a }));
+    }
+
+    function normalizeAiActions(raw) {
+        if (!Array.isArray(raw) || raw.length === 0) return cloneDefaultActions();
+        const result = [];
+        const seen = new Set();
+        for (const item of raw) {
+            if (!item || typeof item !== 'object' || !item.id) continue;
+            const id = String(item.id).trim();
+            if (!id || seen.has(id)) continue;
+            seen.add(id);
+            const builtin = DEFAULT_AI_ACTIONS.find(d => d.id === id);
+            if (builtin) {
+                result.push({
+                    id: builtin.id,
+                    label: String(item.label || builtin.label).trim().slice(0, 32) || builtin.label,
+                    kind: builtin.kind,
+                    enabled: Boolean(item.enabled)
+                });
+            } else if (item.kind === 'custom' && String(item.prompt || '').trim()) {
+                result.push({
+                    id,
+                    label: String(item.label || 'Своя кнопка').trim().slice(0, 32) || 'Своя кнопка',
+                    kind: 'custom',
+                    prompt: String(item.prompt).trim().slice(0, 500),
+                    enabled: item.enabled !== false
+                });
+            }
+        }
+        // Append any newly introduced built-in actions that weren't in saved storage
+        for (const d of DEFAULT_AI_ACTIONS) {
+            if (!seen.has(d.id)) result.push({ ...d });
+        }
+        return result;
+    }
 
     function ensureBottomDock() {
         let dock = document.getElementById('mesh-bottom-dock');
@@ -18,93 +85,257 @@
         return dock;
     }
 
+    let aiActions = cloneDefaultActions();
+    let curatorGroups = [];
+    let renderQuickGridFn = null;
+    let renderEditorListFn = null;
+
+    function loadAiConfig(onDone) {
+        if (typeof chrome === 'undefined' || !chrome.storage?.local) {
+            onDone?.();
+            return;
+        }
+        chrome.storage.local.get([AI_ACTIONS_KEY, CURATOR_KEY, 'meshAbsenceMonitor'], (stored) => {
+            aiActions = normalizeAiActions(stored?.[AI_ACTIONS_KEY]);
+            const bridge = window.MeshChromeBridge;
+            const savedGroups = Array.isArray(stored?.[CURATOR_KEY]) ? stored[CURATOR_KEY] : [];
+            const monitorGroup = stored?.meshAbsenceMonitor?.groupName || '';
+            curatorGroups = bridge
+                ? (savedGroups.length ? bridge.normalizeCuratorGroups(savedGroups) : bridge.mergeCuratorGroups([], [], monitorGroup))
+                : savedGroups;
+            renderQuickGridFn?.();
+            renderEditorListFn?.();
+            onDone?.();
+        });
+    }
+
+    function saveAiConfig(nextActions) {
+        aiActions = normalizeAiActions(nextActions);
+        if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+            chrome.storage.local.set({ [AI_ACTIONS_KEY]: aiActions });
+        }
+        renderQuickGridFn?.();
+        renderEditorListFn?.();
+        return aiActions;
+    }
+
     function ensureUI() {
         if (root?.isConnected) return;
         const style = document.createElement('style');
         style.textContent = `
-            #mesh-task-center { position:relative; z-index:9999998; pointer-events:auto; color:var(--mesh-tc-text, #e2e8f0); font:13px/1.45 system-ui,sans-serif; }
+            #mesh-task-center {
+                position:relative; z-index:9999998; pointer-events:auto;
+                color:var(--mesh-tc-text, #0f172a);
+                font:13px/1.45 -apple-system,BlinkMacSystemFont,'SF Pro Text',system-ui,sans-serif;
+            }
             #mesh-task-center * { box-sizing:border-box; }
-            #mesh-task-center button { font:inherit; cursor:pointer; border:1px solid var(--mesh-tc-border, #475569); border-radius:9px; padding:7px 11px; background:var(--mesh-tc-btn-bg, #334155); color:var(--mesh-tc-btn-text, #f8fafc); }
-            #mesh-task-center button:hover { background:var(--mesh-tc-btn-hover, #475569); }
-            #mesh-task-center button:focus-visible { outline:2px solid var(--mesh-tc-accent, #a5b4fc); outline-offset:3px; }
-            #mesh-task-center button:disabled { cursor:default; opacity:.6; }
+            #mesh-task-center button {
+                font:inherit; cursor:pointer;
+                border:1px solid var(--mesh-tc-glass-border, rgba(15, 23, 42, 0.12));
+                border-radius:10px; padding:6px 10px;
+                background:var(--mesh-tc-glass-btn, rgba(255, 255, 255, 0.64));
+                color:var(--mesh-tc-btn-text, var(--mesh-tc-text, #0f172a));
+                box-shadow:inset 0 1px 0 var(--mesh-tc-glass-highlight, rgba(255, 255, 255, 0.85));
+                transition:background-color .16s ease, border-color .16s ease, transform .12s ease;
+            }
+            #mesh-task-center button:hover {
+                background:var(--mesh-tc-glass-btn-hover, rgba(255, 255, 255, 0.92));
+                border-color:var(--mesh-tc-accent, #2563eb);
+            }
+            #mesh-task-center button:active { transform:scale(0.98); }
+            #mesh-task-center button:focus-visible { outline:2px solid var(--mesh-tc-accent, #2563eb); outline-offset:2px; }
+            #mesh-task-center button:disabled { cursor:default; opacity:.55; transform:none; }
+
             .mesh-dock-actions { display:flex; align-items:center; gap:8px; }
             #mesh-task-center .mesh-dock-btn {
-                display:inline-flex; align-items:center; justify-content:center; height:34px; padding:0 14px;
+                display:inline-flex; align-items:center; justify-content:center; height:36px; padding:0 15px;
                 border-radius:999px; font-size:12px; font-weight:600; line-height:1; white-space:nowrap;
-                border:1px solid var(--mesh-tc-border, #475569);
-                background:var(--mesh-tc-btn-bg, #1e293b);
-                color:var(--mesh-tc-btn-text, #f8fafc);
-                box-shadow:0 4px 16px var(--mesh-tc-shadow, #0f172a44);
-                transition:background-color .15s ease, border-color .15s ease;
+                border:1px solid var(--mesh-tc-glass-border, rgba(15, 23, 42, 0.14));
+                background:var(--mesh-tc-glass-bg, rgba(255, 255, 255, 0.74));
+                backdrop-filter:blur(22px) saturate(185%);
+                -webkit-backdrop-filter:blur(22px) saturate(185%);
+                color:var(--mesh-tc-btn-text, var(--mesh-tc-text, #0f172a));
+                box-shadow:
+                    0 8px 26px var(--mesh-tc-shadow, rgba(15, 23, 42, 0.14)),
+                    inset 0 1px 0 var(--mesh-tc-glass-highlight, rgba(255, 255, 255, 0.92));
             }
-            #mesh-task-center .mesh-dock-btn:hover {
-                background:var(--mesh-tc-btn-hover, #334155);
-                border-color:var(--mesh-tc-accent, #818cf8);
+            #mesh-task-center .mesh-dock-btn:hover,
+            #mesh-task-center .mesh-dock-btn[aria-expanded="true"] {
+                background:var(--mesh-tc-glass-btn-hover, rgba(255, 255, 255, 0.92));
+                border-color:var(--mesh-tc-accent, #2563eb);
             }
             #mesh-task-launcher { margin:0; }
-            #mesh-task-drawer { position:absolute; bottom:calc(100% + 10px); left:50%; transform:translateX(-50%); width:min(390px,calc(100vw - 32px)); max-height:calc(100vh - 150px); overflow:auto; background:var(--mesh-tc-surface, #0f172a); border:1px solid var(--mesh-tc-border, #475569); border-radius:16px; box-shadow:0 14px 45px var(--mesh-tc-shadow, #0f172a55); }
-            #mesh-task-drawer[hidden] { display:none !important; }
+
+            #mesh-task-drawer,
             #mesh-ai-popover {
-                position:absolute; bottom:calc(100% + 10px); left:50%; transform:translateX(-50%);
-                width:min(420px,calc(100vw - 32px));
-                background:var(--mesh-tc-surface, #0f172a);
-                border:1px solid var(--mesh-tc-border, #475569);
-                border-radius:14px;
-                box-shadow:0 14px 45px var(--mesh-tc-shadow, #0f172a66);
-                padding:10px;
-                display:flex; flex-direction:column; gap:8px;
-                animation:meshPopoverRise .16s ease-out;
+                position:absolute; bottom:calc(100% + 12px); left:50%; transform:translateX(-50%);
+                background:var(--mesh-tc-glass-bg, rgba(255, 255, 255, 0.76));
+                backdrop-filter:blur(26px) saturate(190%);
+                -webkit-backdrop-filter:blur(26px) saturate(190%);
+                border:1px solid var(--mesh-tc-glass-border, rgba(15, 23, 42, 0.14));
+                border-radius:20px;
+                box-shadow:
+                    0 20px 54px var(--mesh-tc-shadow, rgba(15, 23, 42, 0.18)),
+                    inset 0 1px 0 var(--mesh-tc-glass-highlight, rgba(255, 255, 255, 0.92));
+                animation:meshGlassRise .18s cubic-bezier(.22, 1, .36, 1);
             }
+            #mesh-task-drawer {
+                width:min(390px,calc(100vw - 28px));
+                max-height:calc(100vh - 140px);
+                overflow:auto;
+            }
+            #mesh-task-drawer[hidden],
             #mesh-ai-popover[hidden] { display:none !important; }
-            @keyframes meshPopoverRise {
-                from { opacity:0; transform:translate(-50%, 8px); }
-                to { opacity:1; transform:translate(-50%, 0); }
+
+            #mesh-ai-popover {
+                width:min(430px,calc(100vw - 28px));
+                padding:12px;
+                display:flex; flex-direction:column; gap:9px;
             }
-            .mesh-ai-pop-head { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:12px; color:var(--mesh-tc-muted, #94a3b8); }
-            .mesh-ai-pop-actions { display:flex; align-items:center; gap:6px; }
-            #mesh-task-center .mesh-ai-pop-mini-btn { padding:3px 8px; font-size:11px; border-radius:7px; }
+            @keyframes meshGlassRise {
+                from { opacity:0; transform:translate(-50%, 10px) scale(0.98); }
+                to { opacity:1; transform:translate(-50%, 0) scale(1); }
+            }
+            @media (prefers-reduced-motion: reduce) {
+                #mesh-task-drawer, #mesh-ai-popover { animation:none; }
+            }
+            @media (prefers-reduced-transparency: reduce) {
+                #mesh-task-center .mesh-dock-btn, #mesh-task-drawer, #mesh-ai-popover {
+                    backdrop-filter:none; -webkit-backdrop-filter:none;
+                    background:var(--mesh-tc-surface, #ffffff);
+                }
+            }
+
+            .mesh-ai-pop-head {
+                display:flex; align-items:center; justify-content:space-between; gap:8px;
+                font-size:12px; color:var(--mesh-tc-muted, #475569);
+            }
+            .mesh-ai-brand { display:flex; align-items:center; gap:6px; color:var(--mesh-tc-text, #0f172a); font-weight:700; }
+            .mesh-ai-pill {
+                font-size:10px; font-weight:600; padding:2px 7px; border-radius:999px;
+                background:var(--mesh-tc-glass-accent-soft, rgba(37, 99, 235, 0.14));
+                color:var(--mesh-tc-accent, #2563eb);
+            }
+            .mesh-ai-pop-actions { display:flex; align-items:center; gap:5px; }
+            #mesh-task-center .mesh-ai-pop-mini-btn { padding:4px 9px; font-size:11px; border-radius:8px; }
+            #mesh-task-center .mesh-ai-pop-mini-btn.active {
+                background:var(--mesh-tc-glass-accent-soft, rgba(37, 99, 235, 0.16));
+                border-color:var(--mesh-tc-accent, #2563eb);
+                color:var(--mesh-tc-accent, #2563eb);
+            }
+
+            .mesh-ai-quick-grid {
+                display:flex; flex-wrap:wrap; gap:6px;
+            }
+            #mesh-task-center .mesh-ai-quick-btn {
+                padding:5px 11px; font-size:12px; font-weight:500; border-radius:999px;
+                background:var(--mesh-tc-glass-elevated, rgba(255, 255, 255, 0.54));
+            }
+            #mesh-task-center .mesh-ai-quick-btn.active {
+                background:var(--mesh-tc-glass-accent-soft, rgba(37, 99, 235, 0.16));
+                border-color:var(--mesh-tc-accent, #2563eb);
+                color:var(--mesh-tc-accent, #2563eb);
+            }
+
+            .mesh-ai-glass-card {
+                padding:9px 10px; border-radius:13px;
+                background:var(--mesh-tc-glass-elevated, rgba(255, 255, 255, 0.52));
+                border:1px solid var(--mesh-tc-glass-border, rgba(15, 23, 42, 0.1));
+                display:flex; flex-direction:column; gap:7px;
+            }
+            .mesh-ai-glass-card[hidden] { display:none !important; }
+
+            .mesh-ai-select, .mesh-ai-input-sm {
+                width:100%; height:32px; padding:0 9px; border-radius:9px;
+                border:1px solid var(--mesh-tc-glass-border, rgba(15, 23, 42, 0.14));
+                background:var(--mesh-tc-glass-btn, rgba(255, 255, 255, 0.68));
+                color:var(--mesh-tc-text, #0f172a);
+                font:12px/1.3 inherit; outline:none;
+            }
+            .mesh-ai-select:focus, .mesh-ai-input-sm:focus { border-color:var(--mesh-tc-accent, #2563eb); }
+
+            .mesh-ai-char-tags { display:flex; flex-wrap:wrap; gap:5px; }
+            #mesh-task-center .mesh-ai-char-tag {
+                padding:3px 9px; font-size:11px; border-radius:999px;
+                color:var(--mesh-tc-muted, #475569);
+            }
+            #mesh-task-center .mesh-ai-char-tag.selected {
+                background:var(--mesh-tc-glass-accent-soft, rgba(37, 99, 235, 0.18));
+                border-color:var(--mesh-tc-accent, #2563eb);
+                color:var(--mesh-tc-text, #0f172a);
+                font-weight:600;
+            }
+
+            .mesh-ai-editor-list {
+                max-height:175px; overflow:auto; display:flex; flex-direction:column; gap:5px;
+            }
+            .mesh-ai-editor-row {
+                display:flex; align-items:center; gap:5px;
+                padding:4px 6px; border-radius:9px;
+                background:var(--mesh-tc-glass-btn, rgba(255, 255, 255, 0.5));
+                border:1px solid var(--mesh-tc-glass-border, rgba(15, 23, 42, 0.08));
+            }
+            .mesh-ai-editor-row input[type="text"] {
+                flex:1; min-width:0; border:none; background:transparent;
+                color:var(--mesh-tc-text, #0f172a); font:12px/1.3 inherit; outline:none;
+            }
+            #mesh-task-center .mesh-ai-icon-sm { padding:2px 6px; font-size:11px; border-radius:6px; }
+            .mesh-ai-editor-add { display:flex; flex-direction:column; gap:5px; padding-top:4px; border-top:1px solid var(--mesh-tc-glass-border, rgba(15, 23, 42, 0.1)); }
+            .mesh-ai-editor-foot { display:flex; justify-content:space-between; align-items:center; gap:6px; }
+
             #mesh-ai-pop-reply {
-                max-height:240px; overflow:auto; padding:8px 10px; border-radius:10px;
-                background:var(--mesh-tc-elevated, #1e293b);
-                border:1px solid var(--mesh-tc-border-subtle, #334155);
-                font-size:12px; line-height:1.45; white-space:pre-wrap; word-break:break-word;
+                max-height:240px; overflow:auto; padding:9px 11px; border-radius:13px;
+                background:var(--mesh-tc-glass-elevated, rgba(255, 255, 255, 0.56));
+                border:1px solid var(--mesh-tc-glass-border, rgba(15, 23, 42, 0.1));
+                font-size:12px; line-height:1.48; white-space:pre-wrap; word-break:break-word;
             }
             #mesh-ai-pop-reply[hidden] { display:none !important; }
             #mesh-ai-pop-reply table { width:100%; border-collapse:collapse; font-size:11px; margin:4px 0; }
-            #mesh-ai-pop-reply th, #mesh-ai-pop-reply td { border:1px solid var(--mesh-tc-border-subtle, #334155); padding:4px 6px; text-align:left; }
-            #mesh-ai-pop-reply th { background:var(--mesh-tc-surface, #0f172a); font-weight:600; }
-            #mesh-ai-pop-reply .md-heading { margin:8px 0 4px; font-size:12px; font-weight:700; border-bottom:1px solid var(--mesh-tc-border-subtle, #334155); padding-bottom:2px; }
+            #mesh-ai-pop-reply th, #mesh-ai-pop-reply td { border:1px solid var(--mesh-tc-glass-border, rgba(15, 23, 42, 0.12)); padding:4px 6px; text-align:left; }
+            #mesh-ai-pop-reply th { background:var(--mesh-tc-glass-btn, rgba(255, 255, 255, 0.6)); font-weight:600; }
+            #mesh-ai-pop-reply .md-heading { margin:8px 0 4px; font-size:12px; font-weight:700; border-bottom:1px solid var(--mesh-tc-glass-border, rgba(15, 23, 42, 0.12)); padding-bottom:2px; }
             #mesh-ai-pop-reply .md-heading:first-child { margin-top:0; }
             #mesh-ai-pop-reply .md-para { margin:4px 0; line-height:1.5; }
             #mesh-ai-pop-reply .md-list { margin:4px 0; padding-left:16px; line-height:1.5; }
             #mesh-ai-pop-reply .md-list li { margin:2px 0; }
             #mesh-ai-pop-reply .mesh-pop-chips { display:flex; flex-wrap:wrap; gap:5px; margin-top:6px; }
-            #mesh-task-center .mesh-pop-chip { padding:3px 7px; font-size:11px; border-radius:6px; }
+            #mesh-task-center .mesh-pop-chip { padding:3px 8px; font-size:11px; border-radius:8px; }
+            .mesh-ai-reply-bar { display:flex; flex-wrap:wrap; gap:6px; }
+            .mesh-ai-reply-bar[hidden] { display:none !important; }
+
             .mesh-ai-pop-form { display:flex; gap:6px; align-items:center; }
             #mesh-ai-pop-input {
-                flex:1; min-width:0; height:34px; padding:0 10px; border-radius:9px;
-                border:1px solid var(--mesh-tc-border, #475569);
-                background:var(--mesh-tc-elevated, #1e293b);
-                color:var(--mesh-tc-text, #f8fafc);
-                font:12px/1.3 system-ui,sans-serif; outline:none;
+                flex:1; min-width:0; height:36px; padding:0 12px; border-radius:12px;
+                border:1px solid var(--mesh-tc-glass-border, rgba(15, 23, 42, 0.14));
+                background:var(--mesh-tc-glass-elevated, rgba(255, 255, 255, 0.62));
+                color:var(--mesh-tc-text, #0f172a);
+                font:12px/1.3 inherit; outline:none;
             }
-            #mesh-ai-pop-input:focus { border-color:var(--mesh-tc-accent, #818cf8); }
-            .mesh-task-header { display:flex; align-items:center; justify-content:space-between; padding:13px 15px; border-bottom:1px solid var(--mesh-tc-border-subtle, #334155); }
+            #mesh-ai-pop-input:focus { border-color:var(--mesh-tc-accent, #2563eb); }
+
+            .mesh-task-header { display:flex; align-items:center; justify-content:space-between; padding:12px 14px; border-bottom:1px solid var(--mesh-tc-glass-border, rgba(15, 23, 42, 0.1)); }
             #mesh-task-list, #mesh-task-controls { padding:0 12px; }
-            .mesh-task-row { margin:12px 0; padding:12px; background:var(--mesh-tc-elevated, #1e293b); border:1px solid var(--mesh-tc-border-subtle, #334155); border-radius:12px; overflow-wrap:anywhere; }
+            .mesh-task-row {
+                margin:10px 0; padding:11px;
+                background:var(--mesh-tc-glass-elevated, rgba(255, 255, 255, 0.56));
+                border:1px solid var(--mesh-tc-glass-border, rgba(15, 23, 42, 0.1));
+                border-radius:13px; overflow-wrap:anywhere;
+            }
             .mesh-task-title { font-weight:650; margin-bottom:5px; }
-            .mesh-task-status { color:var(--mesh-tc-accent, #a5b4fc); font-size:11px; }
-            .mesh-task-row[data-status="error"] .mesh-task-status { color:var(--mesh-tc-error, #fca5a5); }
-            .mesh-task-row[data-status="done"] .mesh-task-status { color:var(--mesh-tc-done, #6ee7b7); }
-            .mesh-task-message { color:var(--mesh-tc-message, #cbd5e1); margin:6px 0; white-space:pre-wrap; }
-            .mesh-task-row progress { width:100%; height:6px; accent-color:var(--mesh-tc-progress, #818cf8); }
+            .mesh-task-status { color:var(--mesh-tc-accent, #2563eb); font-size:11px; }
+            .mesh-task-row[data-status="error"] .mesh-task-status { color:var(--mesh-tc-error, #dc2626); }
+            .mesh-task-row[data-status="done"] .mesh-task-status { color:var(--mesh-tc-done, #059669); }
+            .mesh-task-message { color:var(--mesh-tc-message, var(--mesh-tc-text, #0f172a)); margin:6px 0; white-space:pre-wrap; }
+            .mesh-task-row progress { width:100%; height:6px; accent-color:var(--mesh-tc-progress, #2563eb); }
             .mesh-task-actions { display:flex; gap:6px; margin-top:8px; flex-wrap:wrap; }
-            #mesh-task-empty { padding:14px; margin:0; color:var(--mesh-tc-muted, #94a3b8); }
+            #mesh-task-empty { padding:14px; margin:0; color:var(--mesh-tc-muted, #475569); }
             #mesh-task-center #mesh-robot-panel, #mesh-task-center #mesh-ktp-panel {
                 position:static !important; inset:auto !important; transform:none !important; width:100% !important; max-width:100% !important;
-                margin:12px 0 !important; padding:12px !important; border:1px solid var(--mesh-tc-border-subtle, #334155) !important; border-radius:12px !important;
-                background:var(--mesh-tc-elevated, #1e293b) !important; color:var(--mesh-tc-text, #e2e8f0) !important; box-shadow:none !important; gap:10px !important; flex-wrap:wrap !important; transition:none !important;
+                margin:10px 0 !important; padding:11px !important;
+                border:1px solid var(--mesh-tc-glass-border, rgba(15, 23, 42, 0.1)) !important;
+                border-radius:13px !important;
+                background:var(--mesh-tc-glass-elevated, rgba(255, 255, 255, 0.56)) !important;
+                color:var(--mesh-tc-text, #0f172a) !important; box-shadow:none !important; gap:10px !important; flex-wrap:wrap !important; transition:none !important;
             }
             #mesh-task-center #mesh-robot-panel > div { margin-left:0 !important; max-width:100%; flex-wrap:wrap; }
             #mesh-task-center #mesh-robot-panel button { padding:7px 10px !important; font-size:12px !important; }
@@ -118,47 +349,332 @@
             <div id="mesh-task-controls"></div><div id="mesh-task-list" aria-live="polite"></div>
             <p id="mesh-task-empty">Здесь появятся текущие задачи и их результаты.</p>
             <div class="mesh-task-header"><small>Задачи этой вкладки</small><button type="button" id="mesh-task-clear">Убрать завершённые</button></div>
-        </section><section id="mesh-ai-popover" aria-label="Быстрый запрос MeshChrome AI" hidden>
+        </section><section id="mesh-ai-popover" aria-label="Центр задач MeshChrome Nano" hidden>
             <div class="mesh-ai-pop-head">
-                <strong>MeshChrome Nano</strong>
+                <div class="mesh-ai-brand">MeshChrome <span class="mesh-ai-pill">Nano</span></div>
                 <div class="mesh-ai-pop-actions">
-                    <button type="button" id="mesh-ai-pop-copy" class="mesh-ai-pop-mini-btn" hidden>Копировать</button>
-                    <button type="button" id="mesh-ai-pop-expand" class="mesh-ai-pop-mini-btn">Полная панель</button>
+                    <button type="button" id="mesh-ai-edit-btn" class="mesh-ai-pop-mini-btn">Настроить</button>
                     <button type="button" id="mesh-ai-pop-close" class="mesh-ai-pop-mini-btn" aria-label="Свернуть">×</button>
                 </div>
             </div>
+            <select id="mesh-ai-student-select" class="mesh-ai-select" hidden title="Фокус: вся группа или конкретный студент">
+                <option value="">Вся группа</option>
+            </select>
+            <div id="mesh-ai-quick-grid" class="mesh-ai-quick-grid"></div>
+            <div id="mesh-ai-char-panel" class="mesh-ai-glass-card" hidden>
+                <select id="mesh-ai-char-purpose" class="mesh-ai-select" title="Назначение характеристики">
+                    <option value="Для администрации / СП">Назначение: администрация / СП</option>
+                    <option value="Для практики">Назначение: производственная практика</option>
+                    <option value="Для стипендии / поощрения">Назначение: стипендия / поощрение</option>
+                    <option value="Для военкомата">Назначение: военкомат</option>
+                </select>
+                <div id="mesh-ai-char-tags" class="mesh-ai-char-tags"></div>
+                <div style="display:flex;gap:6px;">
+                    <button type="button" id="mesh-ai-char-run" class="mesh-ai-pop-mini-btn" style="flex:1;">Сформировать</button>
+                    <button type="button" id="mesh-ai-char-cancel" class="mesh-ai-pop-mini-btn">Отмена</button>
+                </div>
+            </div>
+            <div id="mesh-ai-editor" class="mesh-ai-glass-card" hidden>
+                <div style="font-size:11px;font-weight:600;">Видимые кнопки и порядок</div>
+                <div id="mesh-ai-editor-list" class="mesh-ai-editor-list"></div>
+                <div class="mesh-ai-editor-add">
+                    <input type="text" id="mesh-ai-custom-label" class="mesh-ai-input-sm" placeholder="Название своей кнопки (например: Замечание)">
+                    <input type="text" id="mesh-ai-custom-prompt" class="mesh-ai-input-sm" placeholder="Инструкция для Gemini Nano">
+                    <button type="button" id="mesh-ai-custom-add" class="mesh-ai-pop-mini-btn">Добавить кнопку</button>
+                </div>
+                <input type="text" id="mesh-ai-curator-input" class="mesh-ai-input-sm" placeholder="Кураторские группы (например: ИС-21, ПК-11)">
+                <div class="mesh-ai-editor-foot">
+                    <button type="button" id="mesh-ai-editor-reset" class="mesh-ai-pop-mini-btn">Сбросить</button>
+                    <button type="button" id="mesh-ai-editor-done" class="mesh-ai-pop-mini-btn">Готово</button>
+                </div>
+            </div>
             <div id="mesh-ai-pop-reply" hidden></div>
+            <div id="mesh-ai-reply-bar" class="mesh-ai-reply-bar" hidden>
+                <button type="button" id="mesh-ai-pop-copy" class="mesh-ai-pop-mini-btn">Копировать</button>
+                <button type="button" id="mesh-ai-pop-dl" class="mesh-ai-pop-mini-btn" hidden>Скачать .txt</button>
+                <button type="button" id="mesh-ai-pop-hw" class="mesh-ai-pop-mini-btn" hidden>Вставить в ДЗ</button>
+            </div>
             <form class="mesh-ai-pop-form" id="mesh-ai-pop-form">
-                <input type="text" id="mesh-ai-pop-input" placeholder="Спросить по этой странице или любой группе..." autocomplete="off">
-                <button type="submit" id="mesh-ai-pop-send" class="mesh-ai-pop-mini-btn" style="height:34px;padding:0 12px;">Отправить</button>
+                <input type="text" id="mesh-ai-pop-input" placeholder="Спросить, выставить оценки или выбрать кнопку выше..." autocomplete="off">
+                <button type="submit" id="mesh-ai-pop-send" class="mesh-ai-pop-mini-btn" style="height:36px;padding:0 13px;border-radius:12px;">Отправить</button>
             </form>
-        </section><div class="mesh-dock-actions"><button type="button" id="mesh-task-launcher" class="mesh-dock-btn" aria-expanded="false" aria-controls="mesh-task-drawer">Задачи</button><button type="button" id="mesh-ai-launcher" class="mesh-dock-btn" aria-label="Открыть боковую панель MeshChrome AI">MeshChrome AI</button></div>`;
+        </section><div class="mesh-dock-actions"><button type="button" id="mesh-task-launcher" class="mesh-dock-btn" aria-expanded="false" aria-controls="mesh-task-drawer">Задачи</button><button type="button" id="mesh-ai-launcher" class="mesh-dock-btn" aria-expanded="false" aria-controls="mesh-ai-popover">MeshChrome AI</button></div>`;
         ensureBottomDock().append(root);
+
         launcher = root.querySelector('#mesh-task-launcher');
         const aiLauncher = root.querySelector('#mesh-ai-launcher');
         const aiPopover = root.querySelector('#mesh-ai-popover');
+        const aiStudentSelect = root.querySelector('#mesh-ai-student-select');
+        const aiQuickGrid = root.querySelector('#mesh-ai-quick-grid');
+        const aiEditBtn = root.querySelector('#mesh-ai-edit-btn');
+        const aiEditor = root.querySelector('#mesh-ai-editor');
+        const aiEditorList = root.querySelector('#mesh-ai-editor-list');
+        const aiCustomLabel = root.querySelector('#mesh-ai-custom-label');
+        const aiCustomPrompt = root.querySelector('#mesh-ai-custom-prompt');
+        const aiCustomAdd = root.querySelector('#mesh-ai-custom-add');
+        const aiCuratorInput = root.querySelector('#mesh-ai-curator-input');
+        const aiEditorReset = root.querySelector('#mesh-ai-editor-reset');
+        const aiEditorDone = root.querySelector('#mesh-ai-editor-done');
+        const aiCharPanel = root.querySelector('#mesh-ai-char-panel');
+        const aiCharPurpose = root.querySelector('#mesh-ai-char-purpose');
+        const aiCharTagsWrap = root.querySelector('#mesh-ai-char-tags');
+        const aiCharRun = root.querySelector('#mesh-ai-char-run');
+        const aiCharCancel = root.querySelector('#mesh-ai-char-cancel');
         const aiInput = root.querySelector('#mesh-ai-pop-input');
         const aiSend = root.querySelector('#mesh-ai-pop-send');
         const aiReply = root.querySelector('#mesh-ai-pop-reply');
+        const aiReplyBar = root.querySelector('#mesh-ai-reply-bar');
         const aiCopy = root.querySelector('#mesh-ai-pop-copy');
-        const aiExpand = root.querySelector('#mesh-ai-pop-expand');
+        const aiDl = root.querySelector('#mesh-ai-pop-dl');
+        const aiHw = root.querySelector('#mesh-ai-pop-hw');
         const aiClose = root.querySelector('#mesh-ai-pop-close');
         const aiForm = root.querySelector('#mesh-ai-pop-form');
 
         let compactNanoSession = null;
         let compactBusy = false;
         let compactPendingGrade = null;
+        let lastReplyKind = '';
 
-        function renderCompactReply(text) {
+        // Populate characteristic tag chips
+        CHAR_TAGS.forEach(tag => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'mesh-ai-char-tag';
+            btn.dataset.tag = tag;
+            btn.textContent = tag;
+            btn.onclick = () => btn.classList.toggle('selected');
+            aiCharTagsWrap.append(btn);
+        });
+
+        function refreshStudentsSelect() {
             const bridge = window.MeshChromeBridge;
+            if (!bridge || !aiStudentSelect) return null;
+            let snap = null;
+            try { snap = bridge.extractPageContext(); } catch { return null; }
+            const students = Array.isArray(snap?.students) ? snap.students : [];
+            const prev = aiStudentSelect.value;
+            aiStudentSelect.innerHTML = '<option value="">Вся группа</option>';
+            for (const s of students) {
+                const opt = document.createElement('option');
+                opt.value = s.name;
+                opt.textContent = `${s.name}${s.avg ? ` (${s.avg})` : ''}`;
+                aiStudentSelect.append(opt);
+            }
+            if (prev && students.some(s => s.name === prev)) aiStudentSelect.value = prev;
+            aiStudentSelect.hidden = students.length === 0;
+            return snap;
+        }
+
+        function renderCompactReply(text, kind = '') {
+            const bridge = window.MeshChromeBridge;
+            lastReplyKind = kind;
             aiReply.hidden = false;
             aiReply.dataset.rawText = String(text || '');
-            if (aiCopy) aiCopy.hidden = !text;
+            if (aiReplyBar) aiReplyBar.hidden = !text;
+            if (aiDl) aiDl.hidden = !(kind === 'characteristic' || kind === 'memo');
+            if (aiHw) aiHw.hidden = kind !== 'homework';
             if (bridge && typeof bridge.renderMarkdownInto === 'function') {
                 bridge.renderMarkdownInto(aiReply, text);
             } else {
                 aiReply.textContent = String(text || '');
             }
+        }
+
+        function renderQuickGrid() {
+            if (!aiQuickGrid) return;
+            aiQuickGrid.innerHTML = '';
+            const enabledActions = aiActions.filter(a => a.enabled);
+            for (const action of enabledActions) {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'mesh-ai-quick-btn';
+                btn.dataset.actionId = action.id;
+                btn.textContent = action.label;
+                btn.disabled = compactBusy;
+                btn.onclick = () => handleQuickAction(action);
+                aiQuickGrid.append(btn);
+            }
+        }
+        renderQuickGridFn = renderQuickGrid;
+
+        function renderEditorList() {
+            if (!aiEditorList) return;
+            aiEditorList.innerHTML = '';
+            if (aiCuratorInput) aiCuratorInput.value = curatorGroups.join(', ');
+            aiActions.forEach((action, idx) => {
+                const row = document.createElement('div');
+                row.className = 'mesh-ai-editor-row';
+
+                const cb = document.createElement('input');
+                cb.type = 'checkbox';
+                cb.checked = Boolean(action.enabled);
+                cb.title = 'Показывать кнопку';
+                cb.onchange = () => {
+                    action.enabled = cb.checked;
+                    saveAiConfig(aiActions);
+                };
+
+                const nameInput = document.createElement('input');
+                nameInput.type = 'text';
+                nameInput.value = action.label;
+                nameInput.maxLength = 32;
+                nameInput.title = action.kind === 'custom' ? action.prompt : 'Название кнопки';
+                nameInput.onchange = () => {
+                    const next = nameInput.value.trim();
+                    if (next) {
+                        action.label = next;
+                        saveAiConfig(aiActions);
+                    }
+                };
+
+                const upBtn = document.createElement('button');
+                upBtn.type = 'button';
+                upBtn.className = 'mesh-ai-icon-sm';
+                upBtn.textContent = '↑';
+                upBtn.disabled = idx === 0;
+                upBtn.onclick = () => {
+                    if (idx === 0) return;
+                    const copy = aiActions.slice();
+                    [copy[idx - 1], copy[idx]] = [copy[idx], copy[idx - 1]];
+                    saveAiConfig(copy);
+                };
+
+                const downBtn = document.createElement('button');
+                downBtn.type = 'button';
+                downBtn.className = 'mesh-ai-icon-sm';
+                downBtn.textContent = '↓';
+                downBtn.disabled = idx === aiActions.length - 1;
+                downBtn.onclick = () => {
+                    if (idx >= aiActions.length - 1) return;
+                    const copy = aiActions.slice();
+                    [copy[idx], copy[idx + 1]] = [copy[idx + 1], copy[idx]];
+                    saveAiConfig(copy);
+                };
+
+                row.append(cb, nameInput, upBtn, downBtn);
+                if (action.kind === 'custom') {
+                    const delBtn = document.createElement('button');
+                    delBtn.type = 'button';
+                    delBtn.className = 'mesh-ai-icon-sm';
+                    delBtn.textContent = '×';
+                    delBtn.title = 'Удалить кнопку';
+                    delBtn.onclick = () => {
+                        saveAiConfig(aiActions.filter(a => a.id !== action.id));
+                    };
+                    row.append(delBtn);
+                }
+                aiEditorList.append(row);
+            });
+        }
+        renderEditorListFn = renderEditorList;
+
+        function setBusyUI(next) {
+            compactBusy = next;
+            aiSend.disabled = next;
+            aiInput.disabled = next;
+            if (aiCharRun) aiCharRun.disabled = next;
+            aiQuickGrid.querySelectorAll('button').forEach(b => { b.disabled = next; });
+        }
+
+        async function runNanoPrompt(finalPrompt, replyKind = '', resetSession = false) {
+            if (compactBusy) return;
+            setBusyUI(true);
+            renderCompactReply('Gemini Nano анализирует локально...', '');
+            try {
+                const lm = window.LanguageModel || self.ai?.languageModel;
+                if (!lm || typeof lm.create !== 'function') {
+                    throw new Error('Встроенный Gemini Nano не включён в Chrome (chrome://flags/#prompt-api-for-gemini-nano).');
+                }
+                const bridge = window.MeshChromeBridge;
+                const systemPrompt = bridge ? bridge.buildSystemPrompt(curatorGroups) : 'Отвечай кратко на русском языке.';
+                if (compactNanoSession && (resetSession || (compactNanoSession.inputQuota > 0 && compactNanoSession.inputUsage / compactNanoSession.inputQuota > 0.75))) {
+                    try { compactNanoSession.destroy(); } catch {}
+                    compactNanoSession = null;
+                }
+                if (!compactNanoSession) {
+                    try {
+                        compactNanoSession = await lm.create({
+                            temperature: 0.25,
+                            topK: 16,
+                            initialPrompts: [{ role: 'system', content: systemPrompt }],
+                            expectedOutputs: [{ type: 'text', languages: ['ru'] }]
+                        });
+                    } catch {
+                        compactNanoSession = await lm.create({ systemPrompt, temperature: 0.25, topK: 16 });
+                    }
+                }
+                let replyText = '';
+                if (typeof compactNanoSession.promptStreaming === 'function') {
+                    for await (const chunk of compactNanoSession.promptStreaming(finalPrompt)) {
+                        replyText = (replyText && chunk.startsWith(replyText)) ? chunk : replyText + chunk;
+                        aiReply.textContent = replyText;
+                    }
+                } else {
+                    replyText = await compactNanoSession.prompt(finalPrompt);
+                }
+                renderCompactReply((replyText || 'Пустой ответ от Gemini Nano.').trim(), replyKind);
+            } catch (err) {
+                if (compactNanoSession) { try { compactNanoSession.destroy(); } catch {} compactNanoSession = null; }
+                renderCompactReply(err?.message || 'Ошибка Gemini Nano', '');
+            } finally {
+                setBusyUI(false);
+            }
+        }
+
+        async function handleQuickAction(action) {
+            const bridge = window.MeshChromeBridge;
+            if (!bridge) return;
+            aiEditor.hidden = true;
+            aiEditBtn.classList.remove('active');
+            const activeData = refreshStudentsSelect() || bridge.extractPageContext();
+            const selectedStudent = aiStudentSelect?.value || '';
+
+            if (action.kind === 'characteristic') {
+                aiCharPanel.hidden = !aiCharPanel.hidden;
+                return;
+            }
+            aiCharPanel.hidden = true;
+
+            if (action.kind === 'audit') {
+                if (!activeData?.students?.length) {
+                    renderCompactReply('Аудит доступен на вкладке с открытым журналом МЭШ.');
+                    return;
+                }
+                renderCompactReply(bridge.formatAuditReport(bridge.auditJournal(activeData)));
+                return;
+            }
+            if (action.kind === 'debtors') {
+                let summary = null;
+                try { summary = (await chrome.storage.local.get(['meshMentorLastSummary']))?.meshMentorLastSummary || null; } catch {}
+                renderCompactReply(bridge.formatDebtorsReport(bridge.buildDebtorsRegistry(summary)));
+                return;
+            }
+            if (action.kind === 'max') {
+                let monitorState = null;
+                try { monitorState = (await chrome.storage.local.get(['meshAbsenceMonitorState']))?.meshAbsenceMonitorState || null; } catch {}
+                const res = bridge.buildMaxAbsenceSummary({ curatorGroups, monitorState, journalData: activeData });
+                renderCompactReply(res.text);
+                return;
+            }
+            if (action.kind === 'memo') {
+                let summary = null;
+                try { summary = (await chrome.storage.local.get(['meshMentorLastSummary']))?.meshMentorLastSummary || null; } catch {}
+                const debtorsRegistry = bridge.buildDebtorsRegistry(summary);
+                const prompt = bridge.buildMemoPrompt(activeData, { studentName: selectedStudent, debtorsRegistry, curatorGroups });
+                await runNanoPrompt(prompt, 'memo');
+                return;
+            }
+            if (action.kind === 'custom') {
+                const prompt = bridge.buildFreeQuestionPrompt(action.prompt, activeData, { curatorGroups });
+                await runNanoPrompt(prompt, '');
+                return;
+            }
+            const prompt = bridge.buildPresetPrompt(action.id, activeData, {
+                compact: true,
+                studentName: selectedStudent,
+                curatorGroups
+            });
+            await runNanoPrompt(prompt, action.id === 'homework' ? 'homework' : '');
         }
 
         function showCompactGradeConfirm(entries, column) {
@@ -215,9 +731,11 @@
         function setCompactOpen(open) {
             if (!aiPopover) return;
             aiPopover.hidden = !open;
+            aiLauncher.setAttribute('aria-expanded', String(open));
             if (open) {
                 drawer.hidden = true;
                 launcher.setAttribute('aria-expanded', 'false');
+                refreshStudentsSelect();
                 setTimeout(() => aiInput?.focus(), 30);
             }
         }
@@ -239,171 +757,169 @@
                 renderCompactReply(`Колонка с датой «${question}» не найдена. Введите другую дату или «отмена».`);
                 return;
             }
-            if (bridge) {
-                const activeSnap = bridge.extractPageContext();
-                if (activeSnap?.students?.length > 0) {
-                    const gCmd = bridge.parseGradeCommand(question, activeSnap);
-                    if (gCmd) {
-                        if (gCmd.entries.length === 0) {
-                            renderCompactReply('Студент не найден в открытом журнале. Уточните фамилию.');
-                            return;
-                        }
-                        if (gCmd.dateQuery) {
-                            const cols = bridge.matchLessonColumnsByDate(activeSnap, gCmd.dateQuery);
-                            if (cols.length === 1) {
-                                showCompactGradeConfirm(gCmd.entries, cols[0]);
-                                return;
-                            }
-                        }
-                        askCompactDate(gCmd, activeSnap);
+            const activeData = refreshStudentsSelect() || (bridge ? bridge.extractPageContext() : { title: document.title, url: location.href, students: [] });
+            if (bridge && activeData?.students?.length > 0) {
+                const gCmd = bridge.parseGradeCommand(question, activeData);
+                if (gCmd) {
+                    if (gCmd.entries.length === 0) {
+                        renderCompactReply('Студент не найден в открытом журнале. Уточните фамилию.');
                         return;
                     }
+                    if (gCmd.dateQuery) {
+                        const cols = bridge.matchLessonColumnsByDate(activeData, gCmd.dateQuery);
+                        if (cols.length === 1) {
+                            showCompactGradeConfirm(gCmd.entries, cols[0]);
+                            return;
+                        }
+                    }
+                    askCompactDate(gCmd, activeData);
+                    return;
                 }
             }
-            compactBusy = true;
-            aiSend.disabled = true;
-            aiInput.disabled = true;
-            renderCompactReply('Gemini Nano анализирует локально...');
+
+            let localStore = {};
             try {
-                const lm = window.LanguageModel || self.ai?.languageModel;
-                if (!lm || typeof lm.create !== 'function') {
-                    throw new Error('Встроенный Gemini Nano не включён в Chrome. Нажмите «Полная панель» -> «Помощь».');
-                }
-                const bridge = window.MeshChromeBridge;
-                const activeData = bridge ? bridge.extractPageContext() : { title: document.title, url: location.href, students: [] };
-                let localStore = {};
-                try {
-                    localStore = await chrome.storage.local.get(['meshChromeKnowledge', 'meshMentorLastSummary', 'meshAbsenceMonitorState', 'meshChromeCuratorGroups']);
-                } catch {}
-                const curatorGroups = Array.isArray(localStore.meshChromeCuratorGroups) ? localStore.meshChromeCuratorGroups : [];
-                let resolved = bridge ? bridge.resolveContextForQuery(question, {
+                localStore = await chrome.storage.local.get(['meshChromeKnowledge', 'meshMentorLastSummary', 'meshAbsenceMonitorState', CURATOR_KEY]);
+            } catch {}
+            if (Array.isArray(localStore[CURATOR_KEY])) curatorGroups = localStore[CURATOR_KEY];
+
+            let resolved = bridge ? bridge.resolveContextForQuery(question, {
+                activeData,
+                knowledge: localStore.meshChromeKnowledge || null,
+                mentorSummary: localStore.meshMentorLastSummary || null,
+                monitorState: localStore.meshAbsenceMonitorState || null,
+                curatorGroups
+            }) : null;
+
+            if (resolved && resolved.mode === 'cross-group' && resolved.needsLiveFetch && typeof bridge.fetchGroupDataFromMeshApi === 'function') {
+                renderCompactReply(`Подтягиваю данные по группе ${resolved.requestedGroup}...`);
+                const liveGroupData = await bridge.fetchGroupDataFromMeshApi(resolved.requestedGroup).catch(() => null);
+                resolved = bridge.resolveContextForQuery(question, {
                     activeData,
                     knowledge: localStore.meshChromeKnowledge || null,
                     mentorSummary: localStore.meshMentorLastSummary || null,
                     monitorState: localStore.meshAbsenceMonitorState || null,
+                    liveGroupData,
                     curatorGroups
-                }) : null;
-
-                if (resolved && resolved.mode === 'cross-group' && resolved.needsLiveFetch && typeof bridge.fetchGroupDataFromMeshApi === 'function') {
-                    renderCompactReply(`Подтягиваю данные по группе ${resolved.requestedGroup}...`);
-                    const liveGroupData = await bridge.fetchGroupDataFromMeshApi(resolved.requestedGroup).catch(() => null);
-                    resolved = bridge.resolveContextForQuery(question, {
-                        activeData,
-                        knowledge: localStore.meshChromeKnowledge || null,
-                        mentorSummary: localStore.meshMentorLastSummary || null,
-                        monitorState: localStore.meshAbsenceMonitorState || null,
-                        liveGroupData,
-                        curatorGroups
-                    });
-                }
-
-                const systemPrompt = bridge ? bridge.buildSystemPrompt(curatorGroups) : 'Отвечай кратко на русском языке.';
-                if (compactNanoSession && resolved?.mode === 'cross-group') {
-                    try { compactNanoSession.destroy(); } catch {}
-                    compactNanoSession = null;
-                }
-                if (!compactNanoSession) {
-                    try {
-                        compactNanoSession = await lm.create({
-                            temperature: 0.25,
-                            topK: 16,
-                            initialPrompts: [{ role: 'system', content: systemPrompt }],
-                            expectedOutputs: [{ type: 'text', languages: ['ru'] }]
-                        });
-                    } catch {
-                        compactNanoSession = await lm.create({ systemPrompt, temperature: 0.25, topK: 16 });
-                    }
-                }
-
-                let finalPrompt;
-                if (resolved && resolved.mode === 'cross-group') {
-                    finalPrompt = `ФАКТЫ:\n${resolved.contextText}\n\nВОПРОС ПРЕПОДАВАТЕЛЯ: ${question}\nОтветь кратко, без смайликов и строго по фактам группы ${resolved.requestedGroup}.`;
-                } else if (bridge) {
-                    const intent = bridge.detectIntent(question);
-                    const mentioned = typeof bridge.findMentionedStudents === 'function' ? bridge.findMentionedStudents(question, activeData) : [];
-                    const focusedStudent = mentioned[0]?.name || '';
-                    const debtorsRegistry = intent === 'memo' && typeof bridge.buildDebtorsRegistry === 'function'
-                        ? bridge.buildDebtorsRegistry(localStore.meshMentorLastSummary || null)
-                        : null;
-                    finalPrompt = ['table', 'summary', 'risks', 'homework', 'parent', 'dynamics', 'characteristic', 'memo'].includes(intent)
-                        ? bridge.buildPresetPrompt(intent, activeData, { compact: true, curatorGroups, studentName: focusedStudent, debtorsRegistry })
-                        : bridge.buildFreeQuestionPrompt(question, activeData, { curatorGroups });
-                } else {
-                    finalPrompt = question;
-                }
-
-                let replyText = '';
-                if (typeof compactNanoSession.promptStreaming === 'function') {
-                    for await (const chunk of compactNanoSession.promptStreaming(finalPrompt)) {
-                        replyText = (replyText && chunk.startsWith(replyText)) ? chunk : replyText + chunk;
-                        aiReply.textContent = replyText;
-                    }
-                } else {
-                    replyText = await compactNanoSession.prompt(finalPrompt);
-                }
-                renderCompactReply((replyText || 'Пустой ответ от Gemini Nano.').trim());
-            } catch (err) {
-                if (compactNanoSession) { try { compactNanoSession.destroy(); } catch {} compactNanoSession = null; }
-                renderCompactReply(err?.message || 'Ошибка Gemini Nano');
-            } finally {
-                compactBusy = false;
-                aiSend.disabled = false;
-                aiInput.disabled = false;
-                aiInput.focus();
+                });
             }
+
+            if (resolved && resolved.mode === 'cross-group') {
+                const crossPrompt = `ФАКТЫ:\n${resolved.contextText}\n\nВОПРОС ПРЕПОДАВАТЕЛЯ: ${question}\nОтветь кратко, без смайликов и строго по фактам группы ${resolved.requestedGroup}.`;
+                await runNanoPrompt(crossPrompt, '', true);
+                return;
+            }
+
+            if (!bridge) {
+                await runNanoPrompt(question, '');
+                return;
+            }
+            const intent = bridge.detectIntent(question);
+            const mentioned = typeof bridge.findMentionedStudents === 'function' ? bridge.findMentionedStudents(question, activeData) : [];
+            const focusedStudent = mentioned[0]?.name || aiStudentSelect?.value || '';
+            const debtorsRegistry = intent === 'memo' && typeof bridge.buildDebtorsRegistry === 'function'
+                ? bridge.buildDebtorsRegistry(localStore.meshMentorLastSummary || null)
+                : null;
+            const finalPrompt = ['table', 'summary', 'risks', 'homework', 'parent', 'dynamics', 'characteristic', 'memo'].includes(intent)
+                ? bridge.buildPresetPrompt(intent, activeData, { compact: true, curatorGroups, studentName: focusedStudent, debtorsRegistry })
+                : bridge.buildFreeQuestionPrompt(question, activeData, { curatorGroups });
+            await runNanoPrompt(finalPrompt, intent);
         }
 
-        if (aiForm) {
-            aiForm.addEventListener('submit', (e) => {
-                e.preventDefault();
-                const q = (aiInput.value || '').trim();
-                if (!q) return;
-                aiInput.value = '';
-                runCompactQuestion(q);
+        // Characteristic inline panel handlers
+        aiCharCancel.onclick = () => { aiCharPanel.hidden = true; };
+        aiCharRun.onclick = async () => {
+            const bridge = window.MeshChromeBridge;
+            if (!bridge) return;
+            const activeData = refreshStudentsSelect() || bridge.extractPageContext();
+            const tags = Array.from(aiCharTagsWrap.querySelectorAll('.mesh-ai-char-tag.selected')).map(b => b.dataset.tag).filter(Boolean);
+            const purpose = aiCharPurpose?.value || 'Для администрации / СП';
+            const studentName = aiStudentSelect?.value || '';
+            aiCharPanel.hidden = true;
+            const prompt = bridge.buildCharacteristicPrompt(activeData, studentName, { tags, purpose, curatorGroups });
+            await runNanoPrompt(prompt, 'characteristic');
+        };
+
+        // Editor handlers
+        aiEditBtn.onclick = () => {
+            const willOpen = aiEditor.hidden;
+            aiEditor.hidden = !willOpen;
+            aiEditBtn.classList.toggle('active', willOpen);
+            if (willOpen) {
+                aiCharPanel.hidden = true;
+                renderEditorList();
+            }
+        };
+        aiEditorDone.onclick = () => {
+            aiEditor.hidden = true;
+            aiEditBtn.classList.remove('active');
+        };
+        aiEditorReset.onclick = () => saveAiConfig(cloneDefaultActions());
+        aiCustomAdd.onclick = () => {
+            const label = (aiCustomLabel.value || '').trim();
+            const prompt = (aiCustomPrompt.value || '').trim();
+            if (!label || !prompt) return;
+            const next = aiActions.concat([{
+                id: 'custom_' + Date.now(),
+                label: label.slice(0, 32),
+                prompt: prompt.slice(0, 500),
+                kind: 'custom',
+                enabled: true
+            }]);
+            aiCustomLabel.value = '';
+            aiCustomPrompt.value = '';
+            saveAiConfig(next);
+        };
+        aiCuratorInput.onchange = () => {
+            const bridge = window.MeshChromeBridge;
+            curatorGroups = bridge ? bridge.normalizeCuratorGroups(aiCuratorInput.value) : aiCuratorInput.value.split(',').map(s => s.trim()).filter(Boolean);
+            aiCuratorInput.value = curatorGroups.join(', ');
+            if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+                chrome.storage.local.set({ [CURATOR_KEY]: curatorGroups });
+            }
+            if (compactNanoSession) { try { compactNanoSession.destroy(); } catch {} compactNanoSession = null; }
+        };
+
+        // Reply action buttons
+        aiCopy.onclick = () => {
+            navigator.clipboard?.writeText(aiReply.dataset.rawText || aiReply.textContent || '').then(() => {
+                aiCopy.textContent = 'Скопировано';
+                setTimeout(() => { aiCopy.textContent = 'Копировать'; }, 1200);
             });
-        }
-        if (aiCopy) {
-            aiCopy.onclick = () => {
-                navigator.clipboard?.writeText(aiReply.dataset.rawText || aiReply.textContent || '').then(() => {
-                    aiCopy.textContent = 'Скопировано';
-                    setTimeout(() => { aiCopy.textContent = 'Копировать'; }, 1200);
-                });
-            };
-        }
-        if (aiClose) aiClose.onclick = () => setCompactOpen(false);
-        if (aiExpand) {
-            aiExpand.onclick = () => {
-                setCompactOpen(false);
-                if (typeof chrome !== 'undefined' && chrome.storage?.local) {
-                    chrome.storage.local.set({ meshChromeCompactMode: false });
-                }
-                if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
-                    chrome.runtime.sendMessage({ action: 'toggleMeshSidePanel', forceOpen: true });
-                }
-            };
-        }
-        if (aiLauncher) {
-            aiLauncher.onclick = () => {
-                if (typeof chrome === 'undefined' || !chrome.storage?.local) {
-                    setCompactOpen(aiPopover.hidden);
-                    return;
-                }
-                chrome.storage.local.get(['meshChromeCompactMode'], (res) => {
-                    if (res?.meshChromeCompactMode === true) {
-                        setCompactOpen(aiPopover.hidden);
-                    } else if (chrome.runtime?.sendMessage) {
-                        chrome.runtime.sendMessage({ action: 'toggleMeshSidePanel' });
-                    }
-                });
-            };
-        }
-        if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
-            chrome.runtime.onMessage.addListener((msg) => {
-                if (msg?.action === 'openCompactAiPopover') {
-                    setCompactOpen(true);
-                }
-            });
-        }
+        };
+        aiDl.onclick = () => {
+            const text = aiReply.dataset.rawText || aiReply.textContent || '';
+            if (!text) return;
+            const fileName = lastReplyKind === 'memo' ? 'служебная_записка.txt' : 'характеристика.txt';
+            const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = fileName;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+        };
+        aiHw.onclick = () => {
+            const text = aiReply.dataset.rawText || aiReply.textContent || '';
+            if (!text || !window.MeshChromeBridge?.fillHomeworkFieldOnPage) return;
+            try { navigator.clipboard?.writeText(text); } catch {}
+            const r = window.MeshChromeBridge.fillHomeworkFieldOnPage(text);
+            aiHw.textContent = r?.ok ? 'Вставлено в ДЗ' : (r?.error || 'Скопировано');
+            setTimeout(() => { aiHw.textContent = 'Вставить в ДЗ'; }, 2200);
+        };
+
+        aiForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const q = (aiInput.value || '').trim();
+            if (!q) return;
+            aiInput.value = '';
+            runCompactQuestion(q);
+        });
+        aiClose.onclick = () => setCompactOpen(false);
+        aiLauncher.onclick = () => setCompactOpen(aiPopover.hidden);
+
         drawer = root.querySelector('#mesh-task-drawer');
         list = root.querySelector('#mesh-task-list');
         controls = root.querySelector('#mesh-task-controls');
@@ -421,15 +937,25 @@
                 launcher.focus();
             }
         });
+
+        renderQuickGrid();
+        loadAiConfig();
     }
 
     function setOpen(open) {
         ensureUI();
         drawer.hidden = !open;
         launcher.setAttribute('aria-expanded', String(open));
+        if (open) {
+            const aiPop = root.querySelector('#mesh-ai-popover');
+            const aiBtn = root.querySelector('#mesh-ai-launcher');
+            if (aiPop) aiPop.hidden = true;
+            if (aiBtn) aiBtn.setAttribute('aria-expanded', 'false');
+        }
     }
 
     function refresh() {
+        ensureUI();
         const running = [...tasks.values()].filter(active).length;
         const errors = [...tasks.values()].filter(task => task.status === 'error').length;
         launcher.textContent = running ? `Задачи · ${running} в работе` : errors ? `Задачи · ошибок: ${errors}` : 'Задачи';
@@ -438,13 +964,13 @@
 
     function render(task) {
         task.row.dataset.status = task.status;
-        task.row.querySelector('.mesh-task-status').textContent = labels[task.status];
-        task.row.querySelector('.mesh-task-message').textContent = task.message;
+        task.row.querySelector('.mesh-task-status').textContent = labels[task.status] || task.status;
+        task.row.querySelector('.mesh-task-message').textContent = task.message || '';
         const progress = task.row.querySelector('progress');
         progress.hidden = !(task.total > 0);
         if (task.total > 0) { progress.max = task.total; progress.value = Math.min(task.current, task.total); }
         const count = task.row.querySelector('.mesh-task-count');
-        count.textContent = task.total > 0 ? `${task.current} / ${task.total}` : '';
+        if (count) count.textContent = task.total > 0 ? `${task.current} / ${task.total}` : '';
         const stop = task.row.querySelector('.mesh-task-stop');
         stop.hidden = !task.cancellable || !active(task);
         stop.disabled = task.cancelled;
@@ -452,21 +978,39 @@
     }
 
     window.MeshTasks = {
-        open: () => setOpen(true),
+        open() { setOpen(true); },
+        close() { setOpen(false); },
+        getAiActionsConfig() { return aiActions.map(a => ({ ...a })); },
+        saveAiActionsConfig(next) { return saveAiConfig(next); },
+        resetAiActionsConfig() { return saveAiConfig(cloneDefaultActions()); },
         attachPanel(panel) {
             ensureUI();
-            if (panel.parentElement !== controls) controls.append(panel);
+            if (panel && panel.parentElement !== controls) controls.append(panel);
+        },
+        registerControl(id, element) {
+            ensureUI();
+            if (!element) return;
+            element.dataset.meshTaskControl = id;
+            controls.querySelector(`[data-mesh-task-control="${id}"]`)?.remove();
+            controls.append(element);
+            refresh();
+        },
+        unregisterControl(id) {
+            controls?.querySelector(`[data-mesh-task-control="${id}"]`)?.remove();
         },
         start({ title, total = 0, message = '', cancellable = false, onCancel } = {}) {
             ensureUI();
             // Bound session history without discarding active operations.
             const completed = [...tasks.values()].filter(task => !active(task));
             while (completed.length >= 10) { const old = completed.shift(); old.row.remove(); tasks.delete(old.id); }
-            const task = { id: ++sequence, status: 'running', title, total, current: 0, message, cancelled: false, cancellable: cancellable || !!onCancel };
-            task.row = document.createElement('article');
+            const task = {
+                id: ++sequence, status: 'running', title: title || 'Задача', total, current: 0,
+                message, cancelled: false, cancellable: cancellable || !!onCancel,
+                row: document.createElement('article')
+            };
             task.row.className = 'mesh-task-row';
             task.row.innerHTML = '<div class="mesh-task-title"></div><span class="mesh-task-status"></span> <span class="mesh-task-count"></span><div class="mesh-task-message"></div><progress aria-label="Прогресс задачи"></progress><div class="mesh-task-actions"><button type="button" class="mesh-task-stop">Остановить</button></div>';
-            task.row.querySelector('.mesh-task-title').textContent = title;
+            task.row.querySelector('.mesh-task-title').textContent = task.title;
             task.row.querySelector('.mesh-task-stop').onclick = () => {
                 if (!active(task) || task.cancelled) return;
                 task.cancelled = true;

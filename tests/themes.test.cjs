@@ -236,6 +236,7 @@ test('dark and crimson themes style #mesh-task-center via theme variables', asyn
     assert.ok(styleHtml.includes('#mesh-task-center'));
     assert.ok(styleHtml.includes('--mesh-tc-surface: #161b22'));
     assert.ok(styleHtml.includes('--mesh-tc-accent: #58a6ff'));
+    assert.ok(styleHtml.includes('--mesh-tc-glass-bg: rgba(18, 24, 34, 0.72)'));
     assert.ok(styleHtml.includes('--mesh-sticky-bg: #161b22'));
 
     env.sendMessage({ action: 'updateTheme', theme: 'crimson' });
@@ -243,6 +244,7 @@ test('dark and crimson themes style #mesh-task-center via theme variables', asyn
     styleHtml = env.document.getElementById('mesh-theme-preset-styles').innerHTML;
     assert.ok(styleHtml.includes('--mesh-tc-surface: #120b0d'));
     assert.ok(styleHtml.includes('--mesh-tc-accent: #ef4444'));
+    assert.ok(styleHtml.includes('--mesh-tc-glass-bg: rgba(24, 10, 14, 0.76)'));
     assert.ok(styleHtml.includes('--mesh-tc-done: #34d399'));
     assert.ok(!styleHtml.includes('--mesh-tc-done: #ef4444'));
 

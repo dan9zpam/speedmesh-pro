@@ -39,6 +39,13 @@
             alertInfoBorder: '#1f3b64',
             thumb: '#636c76',
             thumbHover: '#8b949e',
+            glassBg: 'rgba(18, 24, 34, 0.72)',
+            glassElevated: 'rgba(30, 39, 52, 0.56)',
+            glassBtn: 'rgba(38, 49, 66, 0.62)',
+            glassBtnHover: 'rgba(56, 72, 96, 0.76)',
+            glassBorder: 'rgba(255, 255, 255, 0.14)',
+            glassHighlight: 'rgba(255, 255, 255, 0.2)',
+            glassAccentSoft: 'rgba(88, 166, 255, 0.22)',
             tintBase: [22, 26, 34]
         },
         crimson: {
@@ -75,6 +82,13 @@
             alertInfoBorder: '#5c1824',
             thumb: '#a63d50',
             thumbHover: '#c44b60',
+            glassBg: 'rgba(24, 10, 14, 0.76)',
+            glassElevated: 'rgba(42, 16, 23, 0.58)',
+            glassBtn: 'rgba(54, 20, 29, 0.64)',
+            glassBtnHover: 'rgba(78, 27, 40, 0.78)',
+            glassBorder: 'rgba(255, 160, 175, 0.2)',
+            glassHighlight: 'rgba(255, 200, 210, 0.2)',
+            glassAccentSoft: 'rgba(239, 68, 68, 0.24)',
             tintBase: [28, 12, 16]
         }
     };
@@ -730,6 +744,13 @@
             --mesh-tc-error: ${p.dangerText};
             --mesh-tc-done: ${p.doneText};
             --mesh-tc-shadow: rgba(0, 0, 0, 0.55);
+            --mesh-tc-glass-bg: ${p.glassBg};
+            --mesh-tc-glass-elevated: ${p.glassElevated};
+            --mesh-tc-glass-btn: ${p.glassBtn};
+            --mesh-tc-glass-btn-hover: ${p.glassBtnHover};
+            --mesh-tc-glass-border: ${p.glassBorder};
+            --mesh-tc-glass-highlight: ${p.glassHighlight};
+            --mesh-tc-glass-accent-soft: ${p.glassAccentSoft};
         }
         `;
     }

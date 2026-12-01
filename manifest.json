@@ -14,13 +14,9 @@
     "scripting",
     "cookies",
     "browsingData",
-    "sidePanel",
     "alarms",
     "notifications"
   ],
-  "side_panel": {
-    "default_path": "sidepanel.html"
-  },
   "action": {
     "default_popup": "popup.html",
     "default_icon": {
