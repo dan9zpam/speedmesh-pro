@@ -100,14 +100,14 @@ test('extractJournalFromPage parses SPO journal table with topics, weighted mark
     }
 });
 
-test('manifest configures side_panel and Gemini host permissions', () => {
+test('manifest configures local-only side_panel without external cloud AI host permissions', () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, '../manifest.json'), 'utf8'));
     assert.ok(manifest.permissions.includes('sidePanel'));
     assert.equal(manifest.side_panel?.default_path, 'sidepanel.html');
-    assert.ok(manifest.host_permissions.includes('https://generativelanguage.googleapis.com/*'));
+    assert.ok(!manifest.host_permissions.includes('https://generativelanguage.googleapis.com/*'));
 });
 
-test('analyzeJournalData and formatCompactForNano precompute exact risks, borderline targets and group stats', () => {
+test('analyzeJournalData, formatCompactForNano and buildFreeQuestionPrompt enrich Nano with exact facts and student cards', () => {
     const data = {
         title: 'Журнал ДУП.02 / РУ1111-26',
         topics: ['Циклы', 'Указатели'],
@@ -136,5 +136,14 @@ test('analyzeJournalData and formatCompactForNano precompute exact risks, border
     assert.ok(compact.includes('Зона риска (2):'));
     assert.ok(compact.includes('Бирюков Александр (4,40, до 4.5 нужно 1×«5»)'));
     assert.ok(compact.includes('Лидеры (1): Анискин Никита'));
-    assert.ok(bridge.buildSystemPrompt().includes('MeshChrome'));
+
+    const sysPrompt = bridge.buildSystemPrompt();
+    assert.ok(sysPrompt.includes('MeshChrome'));
+    assert.ok(sysPrompt.includes('«н»'));
+    assert.ok(sysPrompt.includes('«б»'));
+
+    const freePrompt = bridge.buildFreeQuestionPrompt('Что делать с Бирюковым?', data);
+    assert.ok(freePrompt.includes('Детально по упомянутым студентам:'));
+    assert.ok(freePrompt.includes('Бирюков Александр: ср. балл 4,40'));
+    assert.ok(freePrompt.includes('до 4.5 нужно 1×«5»'));
 });

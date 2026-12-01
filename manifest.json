@@ -111,8 +111,7 @@
   ],
   "host_permissions": [
     "*://*.school.mos.ru/*",
-    "*://*.dnevnik.mos.ru/*",
-    "https://generativelanguage.googleapis.com/*"
+    "*://*.dnevnik.mos.ru/*"
   ],
   "background": {
     "service_worker": "background.js"

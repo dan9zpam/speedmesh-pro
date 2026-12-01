@@ -185,12 +185,56 @@
 
     function buildSystemPrompt() {
         return [
-            'Ты — встроенный ассистент преподавателя СПО в браузере MeshChrome (МЭШ).',
-            'Правила:',
-            '1. Отвечай строго на русском языке, кратко, по пунктам, без вводных фраз и воды.',
-            '2. Опирайся только на переданные факты и цифры, ничего не выдумывай.',
-            '3. Сохраняй точные имена/псевдонимы студентов из входных данных.'
+            'Ты — встроенный локальный ассистент преподавателя СПО (колледжа) в браузере MeshChrome (МЭШ).',
+            '',
+            'Знание предметной области МЭШ СПО:',
+            '- Оценки от 2 до 5. Проходной балл аттестации >= 3,00; порог «4» — 3,50; порог «5» — 4,50; минимум 3 оценки для аттестации.',
+            '- «н» — пропуск без уважительной причины (прогул); «б» — пропуск по болезни (уважительный, НЕ называй его прогулом).',
+            '- ЦДЗ — цифровое ДЗ, ПР — практическая работа, УО — устный опрос.',
+            '',
+            'Строгие правила ответа:',
+            '1. Отвечай ТОЛЬКО на русском языке.',
+            '2. Опирайся строго на блок ФАКТЫ. НЕ выдумывай фамилии, оценки, даты или темы, которых нет во входных данных.',
+            '3. НЕ пересчитывай средние баллы заново — бери готовые цифры из ФАКТОВ.',
+            '4. Если в какой-то категории студентов нет — напиши «нет», не заполняй пункт догадками.',
+            '5. Пиши кратко, по делу, структурированными списками (до 15 строк), без вводных фраз («Конечно!», «Вот анализ:») и без канцелярита.'
         ].join('\n');
+    }
+
+    function findMentionedStudents(question, data) {
+        const q = String(question || '').toLowerCase().trim();
+        const students = Array.isArray(data?.students) ? data.students : [];
+        if (!q || students.length === 0) return [];
+        const matched = [];
+        for (const s of students) {
+            const parts = String(s.name || '').toLowerCase().split(/\s+/).filter(p => p.length >= 3);
+            // Сравниваем по корню фамилии/имени (первые 4-5 букв для падежей: "Коломиец" / "Коломийцу")
+            const hit = parts.some(part => {
+                const stem = part.length >= 5 ? part.slice(0, part.length - 1) : part;
+                return q.includes(part) || (stem.length >= 4 && q.includes(stem));
+            });
+            if (hit) matched.push(s);
+        }
+        return matched.slice(0, 5);
+    }
+
+    function formatStudentCard(student) {
+        const avg = parseAvg(student);
+        const marks = Array.isArray(student.marks) ? student.marks : [];
+        const avgStr = avg !== null ? avg.toFixed(2).replace('.', ',') : 'нет';
+        const marksStr = marks.length ? marks.join(', ') : 'нет';
+        const to4 = avg !== null && avg < 3.5 ? `, до 3.5 нужно ${neededFivesFor(avg, marks.length, 3.5)}×«5»` : '';
+        const to5 = avg !== null && avg >= 3.5 && avg < 4.5 ? `, до 4.5 нужно ${neededFivesFor(avg, marks.length, 4.5)}×«5»` : '';
+        return `- ${student.name}: ср. балл ${avgStr} (оценок: ${marks.length} [${marksStr}]${to4}${to5}), прогулы н: ${student.absences || 0}, болезнь б: ${student.excused || 0}`;
+    }
+
+    function buildFreeQuestionPrompt(question, data) {
+        const compact = formatCompactForNano(data);
+        const mentioned = findMentionedStudents(question, data);
+        const focusedBlock = mentioned.length
+            ? `\n\nДетально по упомянутым студентам:\n${mentioned.map(formatStudentCard).join('\n')}`
+            : '';
+        return `ФАКТЫ:\n${compact}${focusedBlock}\n\nВОПРОС ПРЕПОДАВАТЕЛЯ: ${question}\nОтветь кратко и точно по фактам выше.`;
     }
 
     function formatContextForPrompt(data) {
@@ -211,20 +255,19 @@
         return lines.join('\n');
     }
 
-    function buildPresetPrompt(presetId, data, { compact = false } = {}) {
+    function buildPresetPrompt(presetId, data, { compact = true } = {}) {
         const ctx = compact ? formatCompactForNano(data) : formatContextForPrompt(data);
-        const systemSuffix = 'Отвечай на русском языке, кратко, структурно, без воды. Используй точно те имена/псевдонимы, которые даны во входных данных.';
         switch (presetId) {
             case 'risks':
-                return `${ctx}\n\nЗадача: составь план действий по рискам аттестации.\n1. Кого срочно вызвать на добор оценок (из зоны риска).\n2. Кого вытянуть на балл выше (из пограничных, с указанием сколько пятёрок нужно).\n3. С кем разобрать пропуски (н).\n${systemSuffix}`;
+                return `ФАКТЫ:\n${ctx}\n\nЗАДАЧА: составь чёткий план по рискам аттестации строго по шаблону:\n1. Срочно добрать оценки (список из «Зона риска» + причина).\n2. Кого вытянуть на балл выше (список из «Пограничные» + сколько «5» нужно).\n3. Прогулы (только из «Много пропусков н», не путать с болезнью «б»).`;
             case 'summary':
-                return `${ctx}\n\nЗадача: сделай краткую аналитическую сводку по группе.\n1. Итоговые показатели (ср. балл, качество, успеваемость).\n2. Топ-3 лидера и кому нужна помощь.\n3. 3 конкретных шага преподавателю на ближайшую неделю.\n${systemSuffix}`;
+                return `ФАКТЫ:\n${ctx}\n\nЗАДАЧА: краткая сводка по группе строго по шаблону:\n1. Показатели группы (ср. балл, успеваемость %, качество %).\n2. Лидеры и кому нужна поддержка.\n3. 3 конкретных шага преподавателю на ближайшую неделю.`;
             case 'homework':
-                return `${ctx}\n\nЗадача: предложи 2 варианта практического или домашнего задания по темам этого журнала (базовый и повышенный уровень) с чёткими критериями оценки на «3», «4» и «5».\n${systemSuffix}`;
+                return `ФАКТЫ:\n${ctx}\n\nЗАДАЧА: придумай 2 практических/домашних задания по темам этого журнала строго по шаблону:\n- Вариант 1 (базовый, на «3–4»): формулировка + ожидаемый результат.\n- Вариант 2 (повышенный, на «5»): формулировка + ожидаемый результат.\n- Критерии оценки (кратко на «3», «4», «5»).`;
             case 'curator':
-                return `${ctx}\n\nЗадача: напиши короткое деловое сообщение куратору группы со списком студентов из зоны риска и с частыми пропусками (н) и конкретной просьбой о поддержке.\n${systemSuffix}`;
+                return `ФАКТЫ:\n${ctx}\n\nЗАДАЧА: напиши готовое короткое сообщение куратору группы (до 10 строк), которое можно сразу скопировать в чат:\n- Краткое приветствие и название предмета/группы.\n- Список студентов из зоны риска и с частыми «н» (строго из ФАКТОВ).\n- Конкретная просьба связаться с ними / родителями до аттестации.`;
             default:
-                return `${ctx}\n\n${systemSuffix}`;
+                return `ФАКТЫ:\n${ctx}`;
         }
     }
 
@@ -299,6 +342,9 @@
         neededFivesFor,
         formatCompactForNano,
         buildSystemPrompt,
+        findMentionedStudents,
+        formatStudentCard,
+        buildFreeQuestionPrompt,
         formatContextForPrompt,
         buildPresetPrompt,
         extractJournalFromPage

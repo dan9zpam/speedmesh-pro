@@ -64,16 +64,49 @@
             color: #fff;
             font-weight: 600;
         }
+        .topbar-actions { display: flex; gap: 6px; align-items: center; }
+        .nano-badge {
+            font-size: 10px;
+            color: var(--muted);
+            background: var(--elevated);
+            border: 1px solid var(--border);
+            border-radius: 999px;
+            padding: 2px 8px;
+        }
         .icon-btn {
             background: var(--elevated);
             color: var(--text);
             border: 1px solid var(--border);
             border-radius: 8px;
-            padding: 5px 9px;
+            padding: 5px 8px;
             cursor: pointer;
             font-size: 12px;
         }
         .icon-btn:hover { border-color: var(--accent); }
+        #setup-box {
+            display: none;
+            padding: 10px 14px;
+            background: var(--elevated);
+            border-bottom: 1px solid var(--border);
+            flex-direction: column;
+            gap: 6px;
+            font-size: 11px;
+            line-height: 1.45;
+            color: var(--text);
+        }
+        #setup-box.open { display: flex; }
+        .flag-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+            background: var(--bg);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 5px 8px;
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-size: 10px;
+        }
         .panel-section {
             padding: 10px 14px;
             border-bottom: 1px solid var(--border);
@@ -82,12 +115,7 @@
             flex-direction: column;
             gap: 8px;
         }
-        .row {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            flex-wrap: wrap;
-        }
+        .row { display: flex; align-items: center; gap: 8px; }
         .primary-btn {
             flex: 1;
             background: var(--accent-bg);
@@ -100,21 +128,25 @@
             cursor: pointer;
         }
         .primary-btn:disabled { opacity: 0.55; cursor: not-allowed; }
-        .status-line {
-            font-size: 11px;
-            color: var(--muted);
-            line-height: 1.4;
-        }
-        .status-line strong { color: var(--text); }
-        .privacy-pill {
-            display: inline-flex;
-            align-items: center;
+        .status-line { font-size: 11px; color: var(--muted); line-height: 1.4; }
+        .privacy-line { font-size: 11px; color: var(--ok); }
+        .stats-grid {
+            display: none;
+            grid-template-columns: repeat(4, 1fr);
             gap: 6px;
-            font-size: 11px;
-            color: var(--ok);
-            cursor: pointer;
-            user-select: none;
         }
+        .stats-grid.visible { display: grid; }
+        .stat-chip {
+            background: var(--elevated);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 6px 4px;
+            text-align: center;
+        }
+        .stat-val { font-size: 13px; font-weight: 700; color: var(--text); }
+        .stat-val.risk { color: var(--danger); }
+        .stat-val.ok { color: var(--ok); }
+        .stat-lbl { font-size: 10px; color: var(--muted); margin-top: 2px; }
         .presets {
             display: grid;
             grid-template-columns: 1fr 1fr;
@@ -133,33 +165,6 @@
         }
         .preset-btn:hover { border-color: var(--accent); }
         .preset-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-        #settings-box {
-            display: none;
-            padding: 10px 14px;
-            background: var(--elevated);
-            border-bottom: 1px solid var(--border);
-            flex-direction: column;
-            gap: 8px;
-        }
-        #settings-box.open { display: flex; }
-        label.field {
-            display: flex;
-            flex-direction: column;
-            gap: 4px;
-            font-size: 11px;
-            color: var(--muted);
-        }
-        input[type="password"], select, textarea {
-            background: var(--bg);
-            color: var(--text);
-            border: 1px solid var(--border);
-            border-radius: 8px;
-            padding: 7px 9px;
-            font-size: 12px;
-            font-family: inherit;
-            outline: none;
-        }
-        input:focus, select:focus, textarea:focus { border-color: var(--accent); }
         #messages {
             flex: 1;
             overflow-y: auto;
@@ -208,72 +213,50 @@
             gap: 8px;
             align-items: flex-end;
         }
-        #prompt-input {
+        textarea {
             flex: 1;
+            background: var(--bg);
+            color: var(--text);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 7px 9px;
+            font-size: 12px;
+            font-family: inherit;
+            outline: none;
             resize: none;
             min-height: 38px;
             max-height: 110px;
         }
-        .stats-grid {
-            display: none;
-            grid-template-columns: repeat(4, 1fr);
-            gap: 6px;
-        }
-        .stats-grid.visible { display: grid; }
-        .stat-chip {
-            background: var(--elevated);
-            border: 1px solid var(--border);
-            border-radius: 8px;
-            padding: 6px 4px;
-            text-align: center;
-        }
-        .stat-val { font-size: 13px; font-weight: 700; color: var(--text); }
-        .stat-val.risk { color: var(--danger); }
-        .stat-val.ok { color: var(--ok); }
-        .stat-lbl { font-size: 10px; color: var(--muted); margin-top: 2px; }
-        .nano-badge {
-            font-size: 10px;
-            color: var(--muted);
-            background: var(--elevated);
-            border: 1px solid var(--border);
-            border-radius: 999px;
-            padding: 2px 8px;
-        }
-        .topbar-actions { display: flex; gap: 6px; align-items: center; }
-        a { color: var(--accent); text-decoration: none; }
-        a:hover { text-decoration: underline; }
+        textarea:focus { border-color: var(--accent); }
     </style>
 </head>
 <body>
     <div class="topbar">
-        <div class="brand">✨ MeshChrome <span class="badge">Gemini</span></div>
+        <div class="brand">✨ MeshChrome <span class="badge">Nano</span></div>
         <div class="topbar-actions">
             <span id="nano-status" class="nano-badge" title="Статус встроенного Chrome Gemini Nano">Nano: ...</span>
             <button id="reset-chat" class="icon-btn" title="Очистить чат">🔄</button>
-            <button id="toggle-settings" class="icon-btn" title="Настройки Gemini">⚙️</button>
+            <button id="toggle-setup" class="icon-btn" title="Как включить Gemini Nano">❓</button>
         </div>
     </div>
 
-    <div id="settings-box">
-        <label class="field">
-            Движок AI
-            <select id="provider-select">
-                <option value="chrome-ai">Chrome AI (Gemini Nano, локально и офлайн)</option>
-                <option value="gemini-api">Gemini API (облако + защита ФИО)</option>
-            </select>
-        </label>
-        <label class="field" id="model-field">
-            Модель Gemini
-            <select id="model-select">
-                <option value="gemini-2.5-flash">gemini-2.5-flash (быстрая)</option>
-                <option value="gemini-2.5-pro">gemini-2.5-pro (глубокий анализ)</option>
-            </select>
-        </label>
-        <label class="field" id="apikey-field">
-            <span>Gemini API Key (<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">получить</a>, хранится локально)</span>
-            <input type="password" id="api-key-input" placeholder="AIza...">
-        </label>
-        <button id="save-settings" class="primary-btn">Сохранить настройки</button>
+    <div id="setup-box">
+        <div><strong>Включение встроенного Gemini Nano в Chrome (1 раз):</strong></div>
+        <div>1. Открой в адресной строке и выбери <b>Enabled BypassPerfRequirement</b>:</div>
+        <div class="flag-row">
+            <span>chrome://flags/#optimization-guide-on-device-model</span>
+            <button class="copy-btn copy-flag" data-copy="chrome://flags/#optimization-guide-on-device-model">Копир.</button>
+        </div>
+        <div>2. Включи Prompt API (<b>Enabled</b>) и перезапусти Chrome:</div>
+        <div class="flag-row">
+            <span>chrome://flags/#prompt-api-for-gemini-nano</span>
+            <button class="copy-btn copy-flag" data-copy="chrome://flags/#prompt-api-for-gemini-nano">Копир.</button>
+        </div>
+        <div>3. Проверь загрузку компонента <b>Optimization Guide On Device Model</b>:</div>
+        <div class="flag-row">
+            <span>chrome://components</span>
+            <button class="copy-btn copy-flag" data-copy="chrome://components">Копир.</button>
+        </div>
     </div>
 
     <div class="panel-section">
@@ -287,10 +270,7 @@
             <div class="stat-chip"><div class="stat-val risk" id="st-risk">0</div><div class="stat-lbl">Риск</div></div>
             <div class="stat-chip"><div class="stat-val" id="st-border">0</div><div class="stat-lbl">Погранич.</div></div>
         </div>
-        <label class="privacy-pill">
-            <input type="checkbox" id="anonymize-toggle" checked>
-            🔒 Скрывать ФИО перед отправкой в облако (ФЗ-152)
-        </label>
+        <div class="privacy-line">🔒 100% локально (Gemini Nano) — данные не покидают ПК</div>
         <div class="presets">
             <button class="preset-btn" data-preset="risks">⚠️ Риски аттестации</button>
             <button class="preset-btn" data-preset="summary">📋 Сводка по группе</button>
@@ -301,13 +281,13 @@
 
     <div id="messages">
         <div class="msg">
-            <div class="msg-meta"><span>MeshChrome AI</span></div>
-            Считай открытый журнал МЭШ и выбери быструю задачу или задай вопрос. При включённой защите ФИО реальные фамилии заменяются на псевдонимы до отправки и восстанавливаются локально.
+            <div class="msg-meta"><span>MeshChrome · Gemini Nano</span></div>
+            Считай открытый журнал МЭШ и выбери задачу или задай вопрос (можно прямо по фамилии студента). Вся аналитика и ответы выполняются локально в Chrome без VPN и облаков.
         </div>
     </div>
 
     <div class="composer">
-        <textarea id="prompt-input" rows="1" placeholder="Спросить по текущему журналу..."></textarea>
+        <textarea id="prompt-input" rows="1" placeholder="Спросить по журналу или конкретному студенту..."></textarea>
         <button id="send-btn" class="primary-btn" style="flex: 0 0 auto;">Отправить</button>
     </div>
 
