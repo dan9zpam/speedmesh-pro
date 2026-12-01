@@ -805,37 +805,117 @@
     function extractJournalFromPage() {
         const href = window.location.href || '';
         const titleEl = document.querySelector('h1, h2, [class*="journal"] [class*="title"], [class*="Header"] h1');
-        const title = (titleEl?.textContent || document.title || 'МЭШ').replace(/\s+/g, ' ').trim();
+        const firstCorner = document.querySelector('thead tr th');
+        const cornerText = (firstCorner?.textContent || '').replace(/\s+/g, ' ').trim();
+        let title = (titleEl?.textContent || '').replace(/\s+/g, ' ').trim();
+        if (!title) {
+            const docTitle = (document.title || 'МЭШ').replace(/\s+/g, ' ').trim();
+            if (cornerText && cornerText.length > 2 && !/^список/i.test(cornerText)) {
+                title = `${docTitle} ${cornerText}`.replace(/\s+/g, ' ').trim();
+            } else {
+                title = docTitle;
+            }
+        }
 
+        const MONTHS_RE = /^(?:январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр|октябр|ноябр|декабр)[а-яё]*$/i;
         const topics = [];
         document.querySelectorAll('thead th[colspan]').forEach(th => {
             const txt = (th.textContent || '').replace(/\s+/g, ' ').trim();
-            if (txt && txt.length > 1 && !topics.includes(txt)) {
+            if (txt && txt.length > 1 && !MONTHS_RE.test(txt) && !topics.includes(txt)) {
                 topics.push(txt);
             }
         });
 
-        // Собираем листовые заголовки колонок для аудита и определения сегодняшней даты
-        const leafHeaders = [];
+        // Строим точную карту колонок thead с учётом rowSpan и colSpan
+        const colHeadersMap = [];
         const headerRows = Array.from(document.querySelectorAll('thead tr'));
-        const lastHeaderRow = headerRows[headerRows.length - 1];
-        if (lastHeaderRow) {
-            Array.from(lastHeaderRow.children).forEach(th => {
-                if ((th.colSpan || 1) > 1) return;
+        const grid = [];
+        headerRows.forEach((tr, rIdx) => {
+            if (!grid[rIdx]) grid[rIdx] = [];
+            let cIdx = 0;
+            Array.from(tr.children).forEach(th => {
+                while (grid[rIdx][cIdx]) cIdx++;
+                const rs = Math.max(1, th.rowSpan || 1);
+                const cs = Math.max(1, th.colSpan || 1);
                 const txt = (th.textContent || '').replace(/\s+/g, ' ').trim();
-                const cls = String(th.className || '');
-                const isToday = /today|current/i.test(cls);
-                const lower = txt.toLowerCase();
-                const isTopicAvg = lower.includes('по теме') || (lower.includes('теме') && lower.includes('балл'));
-                const isSummary = !isTopicAvg && (lower === 'ср.' || lower === 'ср' || lower.includes('итог') || lower.includes('аттест'));
-                leafHeaders.push({ label: txt || 'Урок', isToday, isTopicAvg, isSummary, marksCount: 0, topicAvgFilled: false, missingHomework: false });
+                const isToday = /today|current/i.test(String(th.className || ''));
+                for (let r = 0; r < rs; r++) {
+                    if (!grid[rIdx + r]) grid[rIdx + r] = [];
+                    for (let c = 0; c < cs; c++) {
+                        grid[rIdx + r][cIdx + c] = { txt, cs, rs, isToday };
+                    }
+                }
+                cIdx += cs;
             });
+        });
+        const totalCols = grid.reduce((max, row) => Math.max(max, row.length), 0);
+        for (let c = 1; c < totalCols; c++) {
+            const parts = [];
+            let isToday = false;
+            for (let r = 0; r < grid.length; r++) {
+                const cell = grid[r]?.[c];
+                if (!cell) continue;
+                if (cell.isToday) isToday = true;
+                if (cell.cs === 1 && cell.txt && !parts.includes(cell.txt)) {
+                    parts.push(cell.txt);
+                }
+            }
+            const label = parts.join(' ').trim() || `Колонка ${c}`;
+            const lower = label.toLowerCase();
+            const isTopicAvg = lower.includes('по теме') || (lower.includes('теме') && lower.includes('балл')) || lower.includes('ср. балл');
+            const isSummary = !isTopicAvg && (lower === 'ср.' || lower === 'ср' || lower.includes('итог') || lower.includes('аттест'));
+            colHeadersMap.push({ label, isToday, isTopicAvg, isSummary, marksCount: 0, topicAvgFilled: false, missingHomework: false, isActionCol: false });
         }
 
         const students = [];
         const studentWeights = {};
         const todayAbsences = [];
         const subscriptMap = { '₁': 1, '₂': 2, '₃': 3, '₄': 4, '₅': 5, '₆': 6, '₇': 7, '₈': 8, '₉': 9 };
+
+        function parseMarkCellTokens(cellEl) {
+            const foundMarks = [];
+            let cellAbs = 0;
+            let cellExc = 0;
+            const markNodes = Array.from(cellEl.querySelectorAll('[data-test-component*="markCell"]'));
+            const units = markNodes.length > 0 ? markNodes : [cellEl];
+
+            for (const unit of units) {
+                const clone = unit.cloneNode(true);
+                clone.querySelectorAll('.visually-hidden, [aria-hidden="true"], [style*="display: none"]').forEach(el => el.remove());
+                const raw = (clone.textContent || '').replace(/\s+/g, ' ').trim();
+                if (!raw || raw === '+' || raw === '-' || raw === '—') continue;
+
+                const lower = raw.toLowerCase();
+                // В МЭШ СПО "нб" / "ну" / "б" — уважительный пропуск (болезнь/причина), одиночное "н" — прогул
+                if (/^н[буп]$/.test(lower) || /(?:^|\s)н[буп](?=\s|$)/.test(lower) || /(?:^|\s)б(?=\s|$)/.test(lower)) {
+                    cellExc++;
+                    // Если в ячейке одновременно и "б", и отдельное "н" (например "б н")
+                    const withoutExc = lower.replace(/н[буп]/g, '').replace(/(?:^|\s)б(?=\s|$)/g, ' ');
+                    if (/(?:^|\s)н(?=\s|$)/.test(withoutExc)) cellAbs++;
+                    continue;
+                }
+                if (/^н$/.test(lower) || /(?:^|\s)н(?=\s|$)/.test(lower)) {
+                    cellAbs++;
+                    continue;
+                }
+
+                // Парсим оценки с весами: "52" -> оценка 5 вес 2, "5₃" -> оценка 5 вес 3, "5к" -> оценка 5 вес 1, "5 4" -> 5(1) и 4(1)
+                const normalized = raw.replace(/[₁₂₃₄₅₆₇₈₉]/g, ch => String(subscriptMap[ch] || ''));
+                const tokens = normalized.split(/\s+/);
+                for (const tok of tokens) {
+                    const cleaned = tok.replace(/[кК.,]/g, '');
+                    const m = cleaned.match(/^([2345])([1-9])?$/);
+                    if (m) {
+                        foundMarks.push({
+                            grade: Number(m[1]),
+                            weight: m[2] ? Number(m[2]) : 1
+                        });
+                    }
+                }
+            }
+            return { foundMarks, cellAbs, cellExc };
+        }
+
         const rows = Array.from(document.querySelectorAll('tbody tr')).filter(tr => tr.querySelectorAll('td').length >= 2);
         for (const tr of rows) {
             const cells = Array.from(tr.children).filter(el => el.tagName === 'TD' || el.tagName === 'TH');
@@ -853,11 +933,15 @@
 
             for (let i = 1; i < cells.length; i++) {
                 const txt = (cells[i].textContent || '').replace(/\s+/g, ' ').trim();
-                const colMeta = leafHeaders[i - 1] || null;
+                const colMeta = colHeadersMap[i - 1] || null;
                 const cellIsToday = colMeta?.isToday || /today|current/i.test(String(cells[i].className || ''));
                 if (!txt) continue;
+                if (txt === '+') {
+                    if (colMeta) colMeta.isActionCol = true;
+                    continue;
+                }
 
-                // Последняя колонка обычно итоговый средний балл (4,3 или 4.35)
+                // Последняя колонка обычно итоговый средний балл (4,3 или 4,03)
                 if (i === cells.length - 1 && /^\d[.,]\d{1,2}$/.test(txt)) {
                     avg = txt.replace('.', ',');
                     continue;
@@ -868,29 +952,22 @@
                     continue;
                 }
 
-                const lower = txt.toLowerCase();
-                const nMatches = lower.match(/(?:^|\s)н(?=\s|$)/g);
-                if (nMatches) {
-                    absences += nMatches.length;
+                const parsed = parseMarkCellTokens(cells[i]);
+                if (parsed.cellAbs > 0) {
+                    absences += parsed.cellAbs;
                     if (cellIsToday) todayAbsences.push({ name, type: 'н' });
                 }
-                const bMatches = lower.match(/(?:^|\s)б(?=\s|$)/g);
-                if (bMatches) {
-                    excused += bMatches.length;
+                if (parsed.cellExc > 0) {
+                    excused += parsed.cellExc;
                     if (cellIsToday) todayAbsences.push({ name, type: 'б' });
                 }
-
-                const weightedRe = /([2345])([₁₂₃₄₅₆₇₈₉])?/g;
-                let m;
-                let foundInCell = false;
-                while ((m = weightedRe.exec(txt)) !== null) {
-                    const grade = Number(m[1]);
-                    const weight = m[2] ? (subscriptMap[m[2]] || 1) : 1;
-                    marks.push(grade);
-                    weighted.push({ grade, weight });
-                    foundInCell = true;
+                if (parsed.foundMarks.length > 0) {
+                    for (const item of parsed.foundMarks) {
+                        marks.push(item.grade);
+                        weighted.push(item);
+                    }
+                    if (colMeta) colMeta.marksCount++;
                 }
-                if (foundInCell && colMeta) colMeta.marksCount++;
             }
 
             students.push({ name, avg, marks, absences, excused });
@@ -948,7 +1025,7 @@
             topics,
             students,
             studentWeights,
-            lessonColumns: leafHeaders.filter(c => !/^список/i.test(c.label)),
+            lessonColumns: colHeadersMap.filter(c => !/^список/i.test(c.label) && !c.isActionCol),
             todayAbsences,
             headings,
             pageText,

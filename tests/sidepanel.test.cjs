@@ -368,3 +368,89 @@ test('cross-group query about ИСП2311 while РУ1111 tab is open excludes Р�
     assert.ok(!missing.contextText.includes('Чужой Студент РУ1111'));
     assert.ok(missing.contextText.includes('пока не найдены'));
 });
+
+test('extractJournalFromPage accurately parses real MESH SPO DOM: weighted 52, 5k, nb absences, months exclusion and rowspan headers', () => {
+    const dom = new JSDOM(`<!DOCTYPE html><html><head><title>РУ131</title></head><body>
+        <table>
+            <thead>
+                <tr>
+                    <th rowspan="4">/ ДУП.01 Практическая подготовка</th>
+                    <th colspan="4">Сентябрь</th>
+                    <th rowspan="4">Ср.</th>
+                </tr>
+                <tr>
+                    <th colspan="4">Развитие ИТ-инфраструктуры</th>
+                </tr>
+                <tr>
+                    <th>2</th>
+                    <th>9</th>
+                    <th rowspan="2">ср. балл по теме</th>
+                    <th>+</th>
+                </tr>
+                <tr>
+                    <th>ЦДЗ</th>
+                    <th>ПЗ</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>1Акимов Артём</td>
+                    <td><div data-test-component="markCell-1"><span>5</span><span>2</span></div></td>
+                    <td><div data-test-component="markCell-2"><span>5</span><span>к</span></div></td>
+                    <td>5,00</td>
+                    <td>+</td>
+                    <td>5,00</td>
+                </tr>
+                <tr>
+                    <td>2Берюков Глеб</td>
+                    <td><div data-test-component="markCell-3"><span>н</span><span>б</span></div></td>
+                    <td><div data-test-component="markCell-4"><span>н</span></div></td>
+                    <td></td>
+                    <td>+</td>
+                    <td>4,03</td>
+                </tr>
+            </tbody>
+        </table>
+    </body></html>`, { url: 'https://school.mos.ru/spo/teacher/study-process/journal/my/566055' });
+
+    const prevDoc = global.document;
+    const prevWin = global.window;
+    global.document = dom.window.document;
+    global.window = dom.window;
+    try {
+        const extracted = bridge.extractJournalFromPage();
+        assert.equal(extracted.title, 'РУ131 / ДУП.01 Практическая подготовка');
+        assert.deepEqual(extracted.topics, ['Развитие ИТ-инфраструктуры']);
+
+        // "52" — это одна пятёрка с весом 2 (а НЕ "5" и "2"!), "5к" — одна пятёрка с весом 1
+        assert.deepEqual(extracted.students[0], {
+            name: 'Акимов Артём',
+            avg: '5,00',
+            marks: [5, 5],
+            absences: 0,
+            excused: 0
+        });
+        assert.deepEqual(extracted.studentWeights['Акимов Артём'], [
+            { grade: 5, weight: 2 },
+            { grade: 5, weight: 1 }
+        ]);
+
+        // "нб" — уважительный пропуск (excused: 1), "н" — прогул (absences: 1)
+        assert.deepEqual(extracted.students[1], {
+            name: 'Берюков Глеб',
+            avg: '4,03',
+            marks: [],
+            absences: 1,
+            excused: 1
+        });
+
+        // Колонка "+" не попадает в пустые уроки аудита
+        const audit = bridge.auditJournal(extracted);
+        assert.deepEqual(audit.emptyLessons, []);
+    } finally {
+        global.document = prevDoc;
+        global.window = prevWin;
+        dom.window.close();
+    }
+});
