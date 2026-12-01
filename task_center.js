@@ -189,6 +189,8 @@
 
             #mesh-ai-popover {
                 width:min(430px,calc(100vw - 28px));
+                max-height:calc(100vh - 90px);
+                overflow-y:auto;
                 padding:12px;
                 display:flex; flex-direction:column; gap:9px;
             }
@@ -276,9 +278,10 @@
                 background:var(--mesh-tc-glass-btn, rgba(255, 255, 255, 0.5));
                 border:1px solid var(--mesh-tc-glass-border, rgba(15, 23, 42, 0.08));
             }
-            .mesh-ai-editor-row input[type="text"] {
-                flex:1; min-width:0; border:none; background:transparent;
-                color:var(--mesh-tc-text, #0f172a); font:12px/1.3 inherit; outline:none;
+            #mesh-task-center .mesh-ai-editor-row input[type="text"] {
+                flex:1; min-width:0; border:none !important; background:transparent !important; box-shadow:none !important;
+                padding:2px 4px !important;
+                color:var(--mesh-tc-text, #0f172a) !important; font:12px/1.3 inherit; outline:none;
             }
             #mesh-task-center .mesh-ai-icon-sm { padding:2px 6px; font-size:11px; border-radius:6px; }
             .mesh-ai-editor-add { display:flex; flex-direction:column; gap:5px; padding-top:4px; border-top:1px solid var(--mesh-tc-glass-border, rgba(15, 23, 42, 0.1)); }
@@ -397,7 +400,7 @@
                 <button type="button" id="mesh-ai-pop-hw" class="mesh-ai-pop-mini-btn" hidden>Вставить в ДЗ</button>
             </div>
             <form class="mesh-ai-pop-form" id="mesh-ai-pop-form">
-                <input type="text" id="mesh-ai-pop-input" placeholder="Спросить, выставить оценки или выбрать кнопку выше..." autocomplete="off">
+                <input type="text" id="mesh-ai-pop-input" placeholder="Спросить или выставить оценки..." autocomplete="off">
                 <button type="submit" id="mesh-ai-pop-send" class="mesh-ai-pop-mini-btn" style="height:36px;padding:0 13px;border-radius:12px;">Отправить</button>
             </form>
         </section><div class="mesh-dock-actions"><button type="button" id="mesh-task-launcher" class="mesh-dock-btn" aria-expanded="false" aria-controls="mesh-task-drawer">Задачи</button><button type="button" id="mesh-ai-launcher" class="mesh-dock-btn" aria-expanded="false" aria-controls="mesh-ai-popover">MeshChrome AI</button></div>`;

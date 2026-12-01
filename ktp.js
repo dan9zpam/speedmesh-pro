@@ -19,7 +19,7 @@
         if (area === 'sync' && changes.ktpModule) ktpEnabled = changes.ktpModule.newValue !== false;
     });
     setInterval(() => {
-        if (!document.body) return;
+        if (document.hidden || !document.body) return;
         const visible = ktpEnabled && location.pathname.includes('/planning');
         const panel = document.getElementById('mesh-ktp-panel');
         if (panel) panel.style.setProperty('display', visible && (!isKtpRunning || !window.MeshTasks) ? 'flex' : 'none', 'important');

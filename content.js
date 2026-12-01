@@ -853,18 +853,22 @@ document.addEventListener('contextmenu', (e) => {
 
 
 // --- АВТО-ПЕРЕИМЕНОВАНИЕ ВКЛАДКИ ---
+let lastRenamedJournalHref = '';
 setInterval(() => {
-    if (!window.location.href.includes('/journal')) return;
+    if (document.hidden || !window.location.href.includes('/journal')) return;
+    if (lastRenamedJournalHref === window.location.href) return;
 
-    const fullText = document.body.innerText || "";
+    const headerEl = document.querySelector('h1, h2, [class*="header"], [class*="title"], [class*="breadcrumb"]');
+    const sampleText = (headerEl?.textContent || '') + ' ' + (document.body?.textContent?.slice(0, 4000) || '');
     // Захватываем основную часть в match[1], а хвост вроде "-25" игнорируем
-    const match = fullText.match(/([А-ЯЁA-Z]{2,5}-?\d{2,4})(?:-\d{1,2})?|\b(\d{1,2}\s*["']?[А-ЯЁA-Z]["']?)\b/);
+    const match = sampleText.match(/([А-ЯЁA-Z]{2,5}-?\d{2,4})(?:-\d{1,2})?|\b(\d{1,2}\s*["']?[А-ЯЁA-Z]["']?)\b/);
     
     if (match) {
         const newTitle = match[1] || match[2];
         if (document.title !== newTitle) {
             document.title = newTitle;
         }
+        lastRenamedJournalHref = window.location.href;
     }
 }, 3000);
 

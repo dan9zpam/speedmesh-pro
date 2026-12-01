@@ -579,20 +579,24 @@
         mutations.forEach((m) => {
             m.addedNodes.forEach(node => {
                 if (node.nodeType === 1 && node.classList) {
-                    if (node.classList.contains('api-success-badge') && node.innerText.includes('✅')) processNewGrade(node.innerText);
-                    if (node.innerText.includes('🗑️')) unlockBadge('undo_master');
+                    const txt = node.textContent || '';
+                    if (node.classList.contains('api-success-badge') && txt.includes('✅')) processNewGrade(txt);
+                    if (txt.includes('🗑️')) unlockBadge('undo_master');
                 }
             });
         });
     });
 
-    let idleTimer; let deepIdleTimer; let idleCount = 0;
+    let idleTimer; let deepIdleTimer; let idleCount = 0; let lastIdleReset = 0;
     function resetIdle() {
+        const now = Date.now();
+        if (now - lastIdleReset < 15000) return;
+        lastIdleReset = now;
         clearTimeout(idleTimer); clearTimeout(deepIdleTimer);
         idleTimer = setTimeout(() => { unlockBadge('coffee'); idleCount++; if(idleCount >= 3) unlockBadge('coffee_addict'); }, 15 * 60 * 1000); 
         deepIdleTimer = setTimeout(() => { unlockBadge('hibernation'); }, 60 * 60 * 1000);
     }
-    document.addEventListener('mousemove', resetIdle); document.addEventListener('keypress', resetIdle);
+    document.addEventListener('mousemove', resetIdle, { passive: true }); document.addEventListener('keypress', resetIdle, { passive: true });
 
     setTimeout(() => unlockBadge('marathon'), 30 * 60 * 1000); 
     setTimeout(() => {
