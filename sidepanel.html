@@ -255,6 +255,44 @@
             gap: 8px;
             margin-top: 8px;
         }
+        body.compact-mode .panel-section,
+        body.compact-mode #setup-box {
+            display: none !important;
+        }
+        .icon-btn.active {
+            border-color: var(--accent);
+            color: var(--accent);
+        }
+        .md-table-wrap {
+            overflow-x: auto;
+            margin: 6px 0;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+        }
+        .md-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 11px;
+            line-height: 1.35;
+        }
+        .md-table th, .md-table td {
+            border-bottom: 1px solid var(--border);
+            border-right: 1px solid var(--border);
+            padding: 5px 7px;
+            text-align: left;
+            vertical-align: top;
+        }
+        .md-table th:last-child, .md-table td:last-child { border-right: none; }
+        .md-table tr:last-child td { border-bottom: none; }
+        .md-table th {
+            background: var(--elevated);
+            color: var(--text);
+            font-weight: 600;
+            white-space: nowrap;
+        }
+        .md-text { white-space: pre-wrap; margin: 4px 0; }
+        .md-text:first-child { margin-top: 0; }
+        .md-text:last-child { margin-bottom: 0; }
         #messages {
             flex: 1;
             overflow-y: auto;
@@ -325,6 +363,7 @@
         <div class="brand">MeshChrome <span class="badge">Nano</span></div>
         <div class="topbar-actions">
             <span id="nano-status" class="nano-badge" title="Статус встроенного Chrome Gemini Nano">Nano: ...</span>
+            <button id="toggle-compact" class="icon-btn" title="Компактный режим: только чат">Компактно</button>
             <button id="reset-chat" class="icon-btn" title="Очистить чат">Сброс</button>
             <button id="toggle-setup" class="icon-btn" title="Как включить Gemini Nano">Помощь</button>
         </div>

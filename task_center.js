@@ -80,7 +80,7 @@
         if (aiLauncher) {
             aiLauncher.onclick = () => {
                 if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
-                    chrome.runtime.sendMessage({ action: 'openMeshSidePanel' });
+                    chrome.runtime.sendMessage({ action: 'toggleMeshSidePanel' });
                 }
             };
         }

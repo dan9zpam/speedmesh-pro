@@ -454,3 +454,33 @@ test('extractJournalFromPage accurately parses real MESH SPO DOM: weighted 52, 5
         dom.window.close();
     }
 });
+
+test('summary markdown tables, parseMarkdownBlocks, table intent, compact toggle and panel close toggle', () => {
+    const data = {
+        title: 'ОП.09 / ИС-21',
+        students: [
+            { name: 'Иванов Иван', avg: '4,80', marks: [5, 5, 5, 4], absences: 0, excused: 0 },
+            { name: 'Петров Пётр', avg: '2,60', marks: [2, 3, 3], absences: 5, excused: 0 }
+        ]
+    };
+
+    const md = bridge.buildSummaryMarkdownTable(data);
+    assert.ok(md.includes('| Студент | Ср. балл | Оценок | Пропуски н | Статус |'));
+    assert.ok(md.includes('| Петров Пётр | 2,60 | 3 | 5 | Риск |'));
+
+    const blocks = bridge.parseMarkdownBlocks(`Сводка по группе:\n${md}\nИтог: 1 студент в зоне риска.`);
+    assert.equal(blocks.length, 3);
+    assert.equal(blocks[0].type, 'text');
+    assert.equal(blocks[1].type, 'table');
+    assert.deepEqual(blocks[1].headers, ['Студент', 'Ср. балл', 'Оценок', 'Пропуски н', 'Статус']);
+    assert.equal(blocks[1].rows.length, 2);
+    assert.equal(blocks[2].type, 'text');
+
+    assert.equal(bridge.detectIntent('Сделай таблицу по сводке'), 'table');
+    assert.ok(bridge.buildPresetPrompt('summary', data).includes('Markdown-таблица'));
+
+    const html = fs.readFileSync(path.join(__dirname, '../sidepanel.html'), 'utf8');
+    const bg = fs.readFileSync(path.join(__dirname, '../background.js'), 'utf8');
+    assert.ok(html.includes('id="toggle-compact"'));
+    assert.ok(bg.includes('toggleMeshSidePanel'));
+});

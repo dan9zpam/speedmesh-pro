@@ -7,9 +7,22 @@ document.addEventListener('DOMContentLoaded', () => {
     const CURATOR_KEY = 'meshChromeCuratorGroups';
     const AUTOSCAN_KEY = 'meshChromeAutoScan';
     const KNOWLEDGE_KEY = 'meshChromeKnowledge';
+    const COMPACT_KEY = 'meshChromeCompactMode';
+
+    // Регистрируем открытую боковую панель в background.js, чтобы повторный клик по кнопке её закрывал
+    try {
+        const panelPort = chrome.runtime.connect({ name: 'mesh-sidepanel' });
+        panelPort.onMessage.addListener((msg) => {
+            if (msg?.action === 'close') window.close();
+        });
+        chrome.windows.getCurrent().then((win) => {
+            if (win?.id !== undefined) panelPort.postMessage({ type: 'register', windowId: win.id });
+        }).catch(() => {});
+    } catch {}
 
     const setupBox = document.getElementById('setup-box');
     const toggleSetupBtn = document.getElementById('toggle-setup');
+    const toggleCompactBtn = document.getElementById('toggle-compact');
     const resetChatBtn = document.getElementById('reset-chat');
     const nanoStatusEl = document.getElementById('nano-status');
 
@@ -48,8 +61,16 @@ document.addEventListener('DOMContentLoaded', () => {
     let chatHistory = [];
     let autoScanTimer = null;
 
-    // Загружаем сохранённые кураторские группы и настройку авто-скана
-    chrome.storage.local.get([CURATOR_KEY, AUTOSCAN_KEY, 'meshAbsenceMonitor'], (stored) => {
+    // Загружаем сохранённые кураторские группы, компактный режим и настройку авто-скана
+    function applyCompactMode(enabled) {
+        document.body.classList.toggle('compact-mode', Boolean(enabled));
+        if (toggleCompactBtn) {
+            toggleCompactBtn.classList.toggle('active', Boolean(enabled));
+            toggleCompactBtn.textContent = enabled ? 'Полный' : 'Компактно';
+        }
+    }
+
+    chrome.storage.local.get([CURATOR_KEY, AUTOSCAN_KEY, COMPACT_KEY, 'meshAbsenceMonitor'], (stored) => {
         const saved = Array.isArray(stored?.[CURATOR_KEY]) ? stored[CURATOR_KEY] : [];
         const monitorGroup = stored?.meshAbsenceMonitor?.groupName || '';
         curatorGroups = saved.length > 0
@@ -59,10 +80,19 @@ document.addEventListener('DOMContentLoaded', () => {
         if (autoScanToggle && typeof stored?.[AUTOSCAN_KEY] === 'boolean') {
             autoScanToggle.checked = stored[AUTOSCAN_KEY];
         }
+        applyCompactMode(stored?.[COMPACT_KEY] === true);
         if (!autoScanToggle || autoScanToggle.checked) {
             scheduleAutoScan(250);
         }
     });
+
+    if (toggleCompactBtn) {
+        toggleCompactBtn.addEventListener('click', async () => {
+            const next = !document.body.classList.contains('compact-mode');
+            applyCompactMode(next);
+            await chrome.storage.local.set({ [COMPACT_KEY]: next });
+        });
+    }
 
     if (autoScanToggle) {
         autoScanToggle.addEventListener('change', async () => {
@@ -155,6 +185,51 @@ document.addEventListener('DOMContentLoaded', () => {
         appendMessage('assistant', 'Чат очищен. Контекст журнала и история динамики сохранены.');
     });
 
+    function renderMessageContent(container, text) {
+        container.dataset.rawText = String(text || '');
+        const blocks = bridge.parseMarkdownBlocks(text);
+        if (!blocks.some(b => b.type === 'table')) {
+            container.textContent = String(text || '');
+            return;
+        }
+        container.innerHTML = '';
+        for (const block of blocks) {
+            if (block.type === 'text') {
+                const div = document.createElement('div');
+                div.className = 'md-text';
+                div.textContent = block.content;
+                container.appendChild(div);
+            } else if (block.type === 'table') {
+                const wrap = document.createElement('div');
+                wrap.className = 'md-table-wrap';
+                const table = document.createElement('table');
+                table.className = 'md-table';
+                const thead = document.createElement('thead');
+                const hr = document.createElement('tr');
+                for (const h of block.headers) {
+                    const th = document.createElement('th');
+                    th.textContent = h;
+                    hr.appendChild(th);
+                }
+                thead.appendChild(hr);
+                table.appendChild(thead);
+                const tbody = document.createElement('tbody');
+                for (const row of block.rows) {
+                    const tr = document.createElement('tr');
+                    for (let c = 0; c < block.headers.length; c++) {
+                        const td = document.createElement('td');
+                        td.textContent = row[c] !== undefined ? row[c] : '';
+                        tr.appendChild(td);
+                    }
+                    tbody.appendChild(tr);
+                }
+                table.appendChild(tbody);
+                wrap.appendChild(table);
+                container.appendChild(wrap);
+            }
+        }
+    }
+
     function appendMessage(role, text, isError = false) {
         const box = document.createElement('div');
         box.className = `msg ${role === 'user' ? 'user' : ''} ${isError ? 'error' : ''}`.trim();
@@ -166,14 +241,14 @@ document.addEventListener('DOMContentLoaded', () => {
         meta.appendChild(label);
 
         const body = document.createElement('div');
-        body.textContent = text;
+        renderMessageContent(body, text);
 
         if (role !== 'user' && !isError) {
             const copyBtn = document.createElement('button');
             copyBtn.className = 'copy-btn';
             copyBtn.textContent = 'Копировать';
             copyBtn.addEventListener('click', () => {
-                navigator.clipboard.writeText(body.textContent || '').then(() => {
+                navigator.clipboard.writeText(body.dataset.rawText || body.textContent || '').then(() => {
                     copyBtn.textContent = 'Скопировано';
                     setTimeout(() => { copyBtn.textContent = 'Копировать'; }, 1500);
                 });
@@ -770,7 +845,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         try {
             const reply = await callChromeLocalAi(finalPrompt, placeholder);
-            placeholder.textContent = reply || 'Пустой ответ от Gemini Nano.';
+            renderMessageContent(placeholder, reply || 'Пустой ответ от Gemini Nano.');
             chatHistory.push({ q: userLabel, a: reply });
             if (chatHistory.length > 4) chatHistory = chatHistory.slice(-4);
         } catch (err) {
@@ -834,7 +909,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 destroyNanoSession();
                 const crossPrompt = `ФАКТЫ:\n${resolved.contextText}\n\nВОПРОС ПРЕПОДАВАТЕЛЯ: ${text}\nОтветь кратко, без смайликов и строго по фактам группы ${resolved.requestedGroup}.`;
                 const reply = await callChromeLocalAi(crossPrompt, placeholder);
-                placeholder.textContent = reply || 'Пустой ответ от Gemini Nano.';
+                renderMessageContent(placeholder, reply || 'Пустой ответ от Gemini Nano.');
                 chatHistory = [{ q: text, a: reply }];
             } catch (err) {
                 destroyNanoSession();
@@ -857,7 +932,7 @@ document.addEventListener('DOMContentLoaded', () => {
             await renderChartCard(focusedStudent);
             return;
         }
-        if (intent === 'parent' || intent === 'dynamics' || intent === 'summary' || intent === 'risks' || intent === 'homework') {
+        if (intent === 'table' || intent === 'parent' || intent === 'dynamics' || intent === 'summary' || intent === 'risks' || intent === 'homework') {
             runPrompt(text, (data, dynamics) => bridge.buildPresetPrompt(intent, data, {
                 compact: true,
                 dynamics,

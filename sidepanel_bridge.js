@@ -243,7 +243,8 @@
             '4. НЕ пересчитывай средние баллы заново — бери готовые цифры из ФАКТОВ.',
             '5. Если открыта не страница журнала (справка, расписание, форма), отвечай по тексту и разделам страницы; не пиши «журнал не найден», если вопрос касается самой страницы.',
             '6. Если в какой-то категории данных нет — прямо напиши «нет».',
-            '7. Формат: короткие нумерованные списки и конкретные шаги (до 15 строк), сразу готовые к работе.'
+            '7. Когда просят сводку или таблицу, оформляй табличные данные в стандартном Markdown-формате: строка заголовков через `|`, затем строка разделителей `| --- | --- |`, затем строки данных.',
+            '8. Формат: короткие нумерованные списки, Markdown-таблицы и конкретные шаги (до 20 строк), сразу готовые к работе.'
         ].join('\n');
     }
 
@@ -490,8 +491,77 @@
         return `ФАКТЫ:\n${compact}\n${dyn}\n\nЗАДАЧА: проанализируй динамику всей группы строго по фактам (до 12 строк):\n1. Общий тренд группы.\n2. Кто заметно вырос (кого похвалить).\n3. Кто просел или начал прогуливать (кого срочно взять на контроль).`;
     }
 
+    function buildSummaryMarkdownTable(data, dynamics = null) {
+        const students = Array.isArray(data?.students) ? data.students : [];
+        if (students.length === 0) return '';
+        const lines = [
+            '| Студент | Ср. балл | Оценок | Пропуски н | Статус |',
+            '| --- | --- | --- | --- | --- |'
+        ];
+        const sorted = students.slice().sort((a, b) => (parseAvg(a) ?? -1) - (parseAvg(b) ?? -1));
+        for (const s of sorted) {
+            const avg = parseAvg(s);
+            const avgStr = avg !== null ? avg.toFixed(2).replace('.', ',') : 'н/а';
+            const marksCount = Array.isArray(s.marks) ? s.marks.length : 0;
+            const abs = Number(s.absences || 0);
+            const dyn = dynamics?.perStudent?.[cleanName(s.name)];
+            const deltaStr = (dyn && dyn.deltaAvg !== null && dyn.deltaAvg !== 0)
+                ? ` (${dyn.deltaAvg > 0 ? '+' : ''}${dyn.deltaAvg.toFixed(2).replace('.', ',')})`
+                : '';
+            const status = avg === null || marksCount < 3 ? 'Мало оценок'
+                : avg < 3.0 ? 'Риск'
+                : (avg >= 3.35 && avg < 3.55) || (avg >= 4.35 && avg < 4.55) ? 'Пограничный'
+                : avg >= 4.5 ? 'Отличник'
+                : 'Норма';
+            lines.push(`| ${s.name} | ${avgStr}${deltaStr} | ${marksCount} | ${abs} | ${status} |`);
+        }
+        return lines.join('\n');
+    }
+
+    function parseMarkdownBlocks(text) {
+        const rawLines = String(text || '').replace(/\r\n/g, '\n').split('\n');
+        const blocks = [];
+        let textBuf = [];
+        const flushText = () => {
+            const joined = textBuf.join('\n').trim();
+            if (joined) blocks.push({ type: 'text', content: joined });
+            textBuf = [];
+        };
+        const splitRow = (line) => {
+            const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '');
+            return trimmed.split('|').map(c => c.trim());
+        };
+        const isSeparatorRow = (line) => {
+            const cells = splitRow(line);
+            return cells.length >= 2 && cells.every(c => /^:?-{2,}:?$/.test(c));
+        };
+
+        let i = 0;
+        while (i < rawLines.length) {
+            const line = rawLines[i];
+            const next = rawLines[i + 1];
+            if (line.includes('|') && next && next.includes('|') && isSeparatorRow(next)) {
+                flushText();
+                const headers = splitRow(line);
+                const rows = [];
+                i += 2;
+                while (i < rawLines.length && rawLines[i].includes('|') && rawLines[i].trim() !== '') {
+                    rows.push(splitRow(rawLines[i]));
+                    i++;
+                }
+                blocks.push({ type: 'table', headers, rows });
+                continue;
+            }
+            textBuf.push(line);
+            i++;
+        }
+        flushText();
+        return blocks;
+    }
+
     function detectIntent(text) {
         const q = String(text || '').toLowerCase();
+        if (/(таблиц)/i.test(q)) return 'table';
         if (/(график|диаграмм|визуализ|чарт)/i.test(q)) return 'chart';
         if (/(родител|уведомлен|маме|папе)/i.test(q)) return 'parent';
         if (/(динамик|прогресс|тренд|вырос|просел|изменен)/i.test(q)) return 'dynamics';
@@ -511,7 +581,11 @@
                 if (!data?.students?.length) {
                     return `ФАКТЫ:\n${ctx}\n\nЗАДАЧА: сделай краткую выжимку открытой страницы МЭШ (до 10 строк):\n1. О чём эта страница / документ.\n2. Ключевые пункты, сроки или требования.\n3. Что важно сделать преподавателю.`;
                 }
-                return `ФАКТЫ:\n${ctx}${dynBlock}\n\nЗАДАЧА: краткая сводка по группе строго по шаблону:\n1. Показатели группы (ср. балл, успеваемость %, качество %, динамика).\n2. Лидеры и кому нужна поддержка.\n3. 3 конкретных шага преподавателю на ближайшую неделю.`;
+                return `ФАКТЫ:\n${ctx}${dynBlock}\n\nЗАДАЧА: сделай краткую сводку по группе строго по шаблону:\n1. Сначала Markdown-таблица из 2 столбцов (| Показатель | Значение |): Студентов, Средний балл, Успеваемость %, Качество %, В зоне риска, Пограничных.\n2. Затем короткая Markdown-таблица по студентам, требующим внимания (| Студент | Причина / Балл | Действие |) — до 8 строк из ФАКТОВ.\n3. Внизу 3 конкретных шага преподавателю на ближайшую неделю.`;
+            case 'table': {
+                const baseTable = buildSummaryMarkdownTable(data, dynamics);
+                return `ФАКТЫ:\n${ctx}${dynBlock}\n\nГОТОВАЯ ТАБЛИЦА ПО ГРУППЕ:\n${baseTable}\n\nЗАДАЧА: выведи аккуратную Markdown-таблицу по сводке (сохрани точные цифры и фамилии из таблицы выше) и добавь внизу 2–3 строки кратких выводов по рискам и лидерам.`;
+            }
             case 'homework':
                 return `ФАКТЫ:\n${ctx}\n\nЗАДАЧА: придумай 2 практических/домашних задания по темам этого журнала строго по шаблону:\n- Вариант 1 (базовый, на «3–4»): формулировка + ожидаемый результат.\n- Вариант 2 (повышенный, на «5»): формулировка + ожидаемый результат.\n- Критерии оценки (кратко на «3», «4», «5»).`;
             case 'curator':
@@ -1311,6 +1385,8 @@
         formatDynamicsForNano,
         buildParentNoticePrompt,
         buildDynamicsPrompt,
+        buildSummaryMarkdownTable,
+        parseMarkdownBlocks,
         detectIntent,
         simulateStudentGrade,
         auditJournal,
