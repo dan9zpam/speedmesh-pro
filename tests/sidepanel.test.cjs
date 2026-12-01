@@ -481,9 +481,13 @@ test('summary markdown tables, parseMarkdownBlocks, table intent, compact toggle
 
     const tc = fs.readFileSync(path.join(__dirname, '../task_center.js'), 'utf8');
     const bg = fs.readFileSync(path.join(__dirname, '../background.js'), 'utf8');
+    const popupHtml = fs.readFileSync(path.join(__dirname, '../popup.html'), 'utf8');
+    const popupJs = fs.readFileSync(path.join(__dirname, '../popup.js'), 'utf8');
     assert.ok(tc.includes('backdrop-filter:blur('));
     assert.ok(tc.includes('--mesh-tc-glass-bg'));
     assert.ok(!bg.includes('chrome.sidePanel'));
+    assert.ok(!popupHtml.includes('btn-sidepanel'));
+    assert.ok(!popupJs.includes('chrome.sidePanel'));
 });
 
 test('parseGradeCommand, matchLessonColumnsByDate and renderMarkdownInto work safely and accurately', () => {
