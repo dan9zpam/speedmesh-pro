@@ -28,7 +28,21 @@
             #mesh-task-center button:hover { background:var(--mesh-tc-btn-hover, #475569); }
             #mesh-task-center button:focus-visible { outline:2px solid var(--mesh-tc-accent, #a5b4fc); outline-offset:3px; }
             #mesh-task-center button:disabled { cursor:default; opacity:.6; }
-            #mesh-task-launcher { display:block; margin:0 auto; white-space:nowrap; background:var(--mesh-tc-btn-bg, #334155); box-shadow:0 4px 16px var(--mesh-tc-shadow, #0f172a33); }
+            .mesh-dock-actions { display:flex; align-items:center; gap:8px; }
+            #mesh-task-center .mesh-dock-btn {
+                display:inline-flex; align-items:center; justify-content:center; height:34px; padding:0 14px;
+                border-radius:999px; font-size:12px; font-weight:600; line-height:1; white-space:nowrap;
+                border:1px solid var(--mesh-tc-border, #475569);
+                background:var(--mesh-tc-btn-bg, #1e293b);
+                color:var(--mesh-tc-btn-text, #f8fafc);
+                box-shadow:0 4px 16px var(--mesh-tc-shadow, #0f172a44);
+                transition:background-color .15s ease, border-color .15s ease;
+            }
+            #mesh-task-center .mesh-dock-btn:hover {
+                background:var(--mesh-tc-btn-hover, #334155);
+                border-color:var(--mesh-tc-accent, #818cf8);
+            }
+            #mesh-task-launcher { margin:0; }
             #mesh-task-drawer { position:absolute; bottom:calc(100% + 10px); left:50%; transform:translateX(-50%); width:min(390px,calc(100vw - 32px)); max-height:calc(100vh - 150px); overflow:auto; background:var(--mesh-tc-surface, #0f172a); border:1px solid var(--mesh-tc-border, #475569); border-radius:16px; box-shadow:0 14px 45px var(--mesh-tc-shadow, #0f172a55); }
             #mesh-task-drawer[hidden] { display:none !important; }
             .mesh-task-header { display:flex; align-items:center; justify-content:space-between; padding:13px 15px; border-bottom:1px solid var(--mesh-tc-border-subtle, #334155); }
@@ -59,9 +73,17 @@
             <div id="mesh-task-controls"></div><div id="mesh-task-list" aria-live="polite"></div>
             <p id="mesh-task-empty">Здесь появятся текущие задачи и их результаты.</p>
             <div class="mesh-task-header"><small>Задачи этой вкладки</small><button type="button" id="mesh-task-clear">Убрать завершённые</button></div>
-        </section><button type="button" id="mesh-task-launcher" aria-expanded="false" aria-controls="mesh-task-drawer">Задачи</button>`;
+        </section><div class="mesh-dock-actions"><button type="button" id="mesh-task-launcher" class="mesh-dock-btn" aria-expanded="false" aria-controls="mesh-task-drawer">Задачи</button><button type="button" id="mesh-ai-launcher" class="mesh-dock-btn" aria-label="Открыть боковую панель MeshChrome AI">MeshChrome AI</button></div>`;
         ensureBottomDock().append(root);
         launcher = root.querySelector('#mesh-task-launcher');
+        const aiLauncher = root.querySelector('#mesh-ai-launcher');
+        if (aiLauncher) {
+            aiLauncher.onclick = () => {
+                if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
+                    chrome.runtime.sendMessage({ action: 'openMeshSidePanel' });
+                }
+            };
+        }
         drawer = root.querySelector('#mesh-task-drawer');
         list = root.querySelector('#mesh-task-list');
         controls = root.querySelector('#mesh-task-controls');

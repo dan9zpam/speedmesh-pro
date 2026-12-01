@@ -668,8 +668,8 @@
         ::-webkit-scrollbar-thumb { background: ${p.thumb}; border-radius: 5px; }
         ::-webkit-scrollbar-thumb:hover { background: ${p.thumbHover}; }
 
-        /* 14. Центр задач */
-        #mesh-task-center {
+        /* 14. Центр задач и нижний док */
+        #mesh-bottom-dock, #mesh-task-center {
             --mesh-tc-text: ${p.text};
             --mesh-tc-surface: ${p.surface};
             --mesh-tc-elevated: ${p.elevated};
