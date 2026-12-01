@@ -43,7 +43,7 @@ document.addEventListener('DOMContentLoaded', () => {
     async function checkNanoAvailability() {
         const lm = getLanguageModelApi();
         if (!lm) {
-            nanoStatusEl.textContent = '⚪ Nano выкл';
+            nanoStatusEl.textContent = 'Nano: выкл';
             setupBox.classList.add('open');
             return 'unavailable';
         }
@@ -57,18 +57,18 @@ document.addEventListener('DOMContentLoaded', () => {
                 state = cap?.available || 'unavailable';
             }
             if (state === 'available' || state === 'readily') {
-                nanoStatusEl.textContent = '🟢 Nano готов';
+                nanoStatusEl.textContent = 'Nano: готов';
                 nanoStatusEl.style.color = 'var(--ok)';
             } else if (state === 'downloadable' || state === 'after-download' || state === 'downloading') {
-                nanoStatusEl.textContent = '🟡 Nano: готов к загрузке';
+                nanoStatusEl.textContent = 'Nano: готов к загрузке';
                 nanoStatusEl.style.color = 'var(--accent)';
             } else {
-                nanoStatusEl.textContent = '⚪ Nano выкл';
+                nanoStatusEl.textContent = 'Nano: выкл';
                 setupBox.classList.add('open');
             }
             return state;
         } catch {
-            nanoStatusEl.textContent = '⚪ Nano выкл';
+            nanoStatusEl.textContent = 'Nano: выкл';
             setupBox.classList.add('open');
             return 'unavailable';
         }
@@ -85,7 +85,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const val = btn.dataset.copy;
             if (!val) return;
             navigator.clipboard.writeText(val).then(() => {
-                btn.textContent = '✅';
+                btn.textContent = 'Готово';
                 setTimeout(() => { btn.textContent = 'Копир.'; }, 1200);
             });
         });
@@ -121,11 +121,11 @@ document.addEventListener('DOMContentLoaded', () => {
         if (role !== 'user' && !isError) {
             const copyBtn = document.createElement('button');
             copyBtn.className = 'copy-btn';
-            copyBtn.textContent = '📋 Копировать';
+            copyBtn.textContent = 'Копировать';
             copyBtn.addEventListener('click', () => {
                 navigator.clipboard.writeText(body.textContent || '').then(() => {
-                    copyBtn.textContent = '✅ Скопировано';
-                    setTimeout(() => { copyBtn.textContent = '📋 Копировать'; }, 1500);
+                    copyBtn.textContent = 'Скопировано';
+                    setTimeout(() => { copyBtn.textContent = 'Копировать'; }, 1500);
                 });
             });
             meta.appendChild(copyBtn);
@@ -148,12 +148,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function populateStudentSelect(data) {
         const prev = studentSelect.value;
-        studentSelect.innerHTML = '<option value="">👥 Вся группа</option>';
+        studentSelect.innerHTML = '<option value="">Вся группа</option>';
         const students = Array.isArray(data?.students) ? data.students : [];
         for (const s of students) {
             const opt = document.createElement('option');
             opt.value = s.name;
-            opt.textContent = `👤 ${s.name}${s.avg ? ` (${s.avg})` : ''}`;
+            opt.textContent = `${s.name}${s.avg ? ` (${s.avg})` : ''}`;
             studentSelect.appendChild(opt);
         }
         if (prev && students.some(s => s.name === prev)) {
@@ -339,7 +339,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const target = studentName
             ? (rawContext.students || []).find(s => s.name === studentName)
             : null;
-        label.textContent = target ? `📊 График: ${target.name}` : `📊 График успеваемости группы`;
+        label.textContent = target ? `График: ${target.name}` : `График успеваемости группы`;
         meta.appendChild(label);
         box.appendChild(meta);
 
@@ -371,7 +371,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const lm = getLanguageModelApi();
         if (!lm || typeof lm.create !== 'function') {
             setupBox.classList.add('open');
-            throw new Error('Встроенный Gemini Nano не включён в Chrome. Открой инструкцию ❓ выше.');
+            throw new Error('Встроенный Gemini Nano не включён в Chrome. Открой раздел «Помощь» выше.');
         }
 
         const createOpts = {
@@ -382,7 +382,7 @@ document.addEventListener('DOMContentLoaded', () => {
             monitor(m) {
                 m.addEventListener('downloadprogress', (e) => {
                     const pct = Math.round((e.loaded || 0) * 100);
-                    nanoStatusEl.textContent = `🟡 Nano: ${pct}%`;
+                    nanoStatusEl.textContent = `Nano: ${pct}%`;
                     if (typeof onProgress === 'function') onProgress(`Загружаю локальную модель Gemini Nano: ${pct}%...`);
                 });
             }
@@ -396,7 +396,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 topK: 16
             });
         }
-        nanoStatusEl.textContent = '🟢 Nano готов';
+        nanoStatusEl.textContent = 'Nano: готов';
         nanoStatusEl.style.color = 'var(--ok)';
         setupBox.classList.remove('open');
         return nanoSession;

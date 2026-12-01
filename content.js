@@ -1061,11 +1061,11 @@ function showPerformanceChartModal() {
         const btn = document.createElement('button');
         btn.id = BTN_ID;
         btn.type = 'button';
-        btn.textContent = '🧹 Сбросить кэш и куки МЭШ и обновить';
+        btn.textContent = 'Сбросить кэш и куки МЭШ и обновить';
         btn.style.cssText = 'margin-top:16px;padding:10px 18px;border-radius:10px;border:none;background:#2563eb;color:#fff;font-size:13px;font-weight:600;cursor:pointer;box-shadow:0 4px 12px rgba(37,99,235,0.3);display:inline-flex;align-items:center;gap:8px;';
         btn.addEventListener('click', () => {
             btn.disabled = true;
-            btn.textContent = '⏳ Очистка кэша и кук МЭШ...';
+            btn.textContent = 'Очистка кэша и кук МЭШ...';
             try { sessionStorage.clear(); } catch {}
             chrome.runtime.sendMessage({ action: 'clearMeshSiteData' }, () => {
                 window.location.reload();
