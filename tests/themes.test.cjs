@@ -7,7 +7,7 @@ const { JSDOM } = require('jsdom');
 
 const source = fs.readFileSync(path.join(__dirname, '../themes.js'), 'utf8');
 
-function setup(initialTheme = 'default') {
+function setup(initialTheme = 'default', pageUrl = 'https://school.mos.ru/spo/teacher/study-process/journal/my/566120') {
     const dom = new JSDOM(`<!DOCTYPE html><html><head></head><body style="background-color: rgb(244, 243, 248); color: rgb(20, 20, 20);">
         <main style="background-color: rgb(244, 243, 248);">
             <aside style="background-color: rgb(255, 255, 255); border: 1px solid rgb(220, 220, 230);">
@@ -16,7 +16,7 @@ function setup(initialTheme = 'default') {
             <button id="tint-btn" style="background-color: rgb(235, 248, 234); color: rgb(20, 40, 20);">Урок</button>
         </main>
         <div id="mesh-timer-card" style="background-color: rgb(255, 255, 255);">Таймер</div>
-    </body></html>`, { url: 'https://school.mos.ru/' });
+    </body></html>`, { url: pageUrl });
 
     const { window } = dom;
     const messageListeners = [];
@@ -357,4 +357,17 @@ test('themes override Bootstrap bg-white and MESH --LM-* tokens, and calculator 
     assert.ok(!calcJs.includes('.mesh-avg-cell { position: relative; z-index: 50; }'));
 
     env.dom.window.close();
+});
+
+test('themes apply only on /spo/ pages and leave /help/ and /mcrpo/crm/ untouched', async () => {
+    const helpEnv = setup('crimson', 'https://school.mos.ru/help/instructions/journal-spo/spo-year/certification-SPO/');
+    await helpEnv.flush();
+    assert.equal(helpEnv.document.getElementById('mesh-theme-preset-styles').innerHTML, '');
+    assert.equal(helpEnv.document.querySelectorAll('[data-mesh-dark-bg], [data-mesh-dark-text]').length, 0);
+    helpEnv.dom.window.close();
+
+    const crmEnv = setup('dark', 'https://school.mos.ru/mcrpo/crm/forms/210abe29');
+    await crmEnv.flush();
+    assert.equal(crmEnv.document.getElementById('mesh-theme-preset-styles').innerHTML, '');
+    crmEnv.dom.window.close();
 });

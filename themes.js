@@ -980,11 +980,17 @@
         resetAdaptiveAttributes();
     }
 
+    function isSpoPath() {
+        const path = (window.location?.pathname || '').toLowerCase();
+        return path === '/spo' || path.startsWith('/spo/');
+    }
+
     function applyTheme(themeKey) {
         if (!THEMES[themeKey]) themeKey = 'default';
+        const effectiveKey = isSpoPath() ? themeKey : 'default';
         const prevThemeKey = currentThemeKey;
-        currentThemeKey = themeKey;
-        activePalette = THEMES[themeKey].palette || PALETTES.dark;
+        currentThemeKey = effectiveKey;
+        activePalette = THEMES[effectiveKey].palette || PALETTES.dark;
         const styleParent = document.head || document.documentElement;
         let styleEl = document.getElementById('mesh-theme-preset-styles');
         if (!styleEl) {
@@ -995,14 +1001,14 @@
             styleParent.appendChild(styleEl);
         }
 
-        if (THEMES[themeKey].adaptive) {
-            if (prevThemeKey !== themeKey && THEMES[prevThemeKey]?.adaptive) {
+        if (THEMES[effectiveKey].adaptive) {
+            if (prevThemeKey !== effectiveKey && THEMES[prevThemeKey]?.adaptive) {
                 resetAdaptiveAttributes();
             }
-            styleEl.innerHTML = THEMES[themeKey].css;
+            styleEl.innerHTML = THEMES[effectiveKey].css;
             startAdaptiveDark();
         } else {
-            styleEl.innerHTML = THEMES[themeKey].css;
+            styleEl.innerHTML = THEMES[effectiveKey].css;
             stopAdaptiveDark();
         }
     }
@@ -1019,12 +1025,18 @@
         }
     });
 
-    // Жесткий фикс: следим, чтобы React/SPA не удалил наши стили и не перекрыл их новыми таблицами
+    // Жесткий фикс: следим за SPA-переходами (включаем на /spo/, снимаем за пределами /spo/)
     document.addEventListener('SpeedmeshDOMReady', () => {
         if (!document.body) return;
+        if (!isSpoPath()) {
+            if (currentThemeKey !== 'default') applyTheme('default');
+            return;
+        }
         const styleEl = document.getElementById('mesh-theme-preset-styles');
-        if (!styleEl) {
-            chrome.storage.sync.get(['activeTheme'], (data) => applyTheme(data.activeTheme || 'default'));
+        if (!styleEl || currentThemeKey === 'default') {
+            chrome.storage.sync.get(['activeTheme'], (data) => {
+                if (data.activeTheme && data.activeTheme !== 'default') applyTheme(data.activeTheme);
+            });
             return;
         }
         const styleParent = document.head || document.documentElement;
