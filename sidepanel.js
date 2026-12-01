@@ -804,6 +804,28 @@ document.addEventListener('DOMContentLoaded', () => {
             renderMessageContent(placeholder, reply || 'Пустой ответ от Gemini Nano.');
             chatHistory.push({ q: userLabel, a: reply });
             if (chatHistory.length > 4) chatHistory = chatHistory.slice(-4);
+            if (reply && /(?:дз|домашн|задани)/i.test(userLabel)) {
+                const bar = document.createElement('div');
+                bar.className = 'action-bar';
+                const fillBtn = document.createElement('button');
+                fillBtn.className = 'tool-btn';
+                fillBtn.textContent = 'Вставить в поле ДЗ в МЭШ';
+                fillBtn.onclick = async () => {
+                    try { await navigator.clipboard.writeText(reply); } catch {}
+                    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+                    if (!tab?.id) return;
+                    const resArr = await chrome.scripting.executeScript({
+                        target: { tabId: tab.id },
+                        func: bridge.fillHomeworkFieldOnPage,
+                        args: [reply]
+                    });
+                    const r = resArr?.[0]?.result;
+                    fillBtn.textContent = r?.ok ? 'Вставлено в поле ДЗ' : (r?.error || 'Скопировано в буфер');
+                    setTimeout(() => { fillBtn.textContent = 'Вставить в поле ДЗ в МЭШ'; }, 2500);
+                };
+                bar.appendChild(fillBtn);
+                placeholder.parentElement.appendChild(bar);
+            }
         } catch (err) {
             destroyNanoSession();
             placeholder.parentElement.classList.add('error');

@@ -116,7 +116,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const toggles = [
         'autoGrader', 'highlightGrades', 'ktpModule', 'calcAttendance', 'visitsScanner', 'calculatorMode', 'stickyMode', 
         'speedUp', 'apiSpyMode', 'architectMode', 'randomizerMode', 
-        'timerMode', 'ghostMode', 'homeworkMode'
+        'timerMode', 'ghostMode'
     ];
 
     const uiElements = {};

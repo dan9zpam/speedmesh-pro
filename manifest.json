@@ -38,20 +38,6 @@
         "*://*.dnevnik.mos.ru/*"
       ],
       "js": [
-        "date_spoof.js"
-      ],
-      "run_at": "document_start",
-      "world": "MAIN",
-      "all_frames": true
-    },
-    {
-      "matches": [
-        "*://school.mos.ru/*",
-        "*://*.school.mos.ru/*",
-        "*://dnevnik.mos.ru/*",
-        "*://*.dnevnik.mos.ru/*"
-      ],
-      "js": [
         "speedup.js",
         "ghost_injector.js"
       ],
@@ -77,7 +63,6 @@
         "randomizer.js",
         "visits.js",
         "absences.js",
-        "homework.js",
         "ktp.js",
         "timer.js",
         "calculator.js",

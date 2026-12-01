@@ -913,6 +913,53 @@
         return { okCount, failCount, results };
     }
 
+    // Самодостаточная функция для безопасной вставки текста ДЗ в открытую форму МЭШ
+    function fillHomeworkFieldOnPage(homeworkText) {
+        const text = String(homeworkText || '').trim();
+        if (!text) return { ok: false, error: 'Пустой текст ДЗ' };
+        const isVisible = (el) => {
+            if (!el || el.closest('[id^="mesh-"], [id^="speedmesh-"]')) return false;
+            const r = el.getBoundingClientRect();
+            return r.width > 40 && r.height > 20;
+        };
+        const selectors = [
+            '[role="dialog"] textarea',
+            '.ant-modal textarea',
+            '.ant-drawer textarea',
+            'textarea[placeholder*="задан" i]',
+            'textarea[placeholder*="комментар" i]',
+            'textarea[placeholder*="описан" i]',
+            'textarea',
+            '[role="dialog"] [contenteditable="true"]',
+            '[contenteditable="true"]'
+        ];
+        let target = null;
+        for (const sel of selectors) {
+            const candidates = Array.from(document.querySelectorAll(sel)).filter(isVisible);
+            if (candidates.length > 0) {
+                target = candidates[0];
+                break;
+            }
+        }
+        if (!target) {
+            return { ok: false, error: 'Откройте окно выдачи ДЗ в МЭШ (текст скопирован в буфер обмена).' };
+        }
+        target.focus();
+        if (target.isContentEditable) {
+            target.textContent = text;
+            target.dispatchEvent(new Event('input', { bubbles: true }));
+            target.dispatchEvent(new Event('change', { bubbles: true }));
+        } else {
+            const proto = target.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
+            const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+            if (setter) setter.call(target, text);
+            else target.value = text;
+            target.dispatchEvent(new Event('input', { bubbles: true }));
+            target.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        return { ok: true };
+    }
+
     function detectIntent(text) {
         const q = String(text || '').toLowerCase();
         if (/(таблиц)/i.test(q)) return 'table';
@@ -1751,6 +1798,7 @@
         getAvailableLessonColumns,
         matchLessonColumnsByDate,
         submitGradesOnPage,
+        fillHomeworkFieldOnPage,
         detectIntent,
         simulateStudentGrade,
         auditJournal,
