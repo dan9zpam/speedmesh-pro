@@ -293,6 +293,44 @@
         .md-text { white-space: pre-wrap; margin: 4px 0; }
         .md-text:first-child { margin-top: 0; }
         .md-text:last-child { margin-bottom: 0; }
+        .md-heading {
+            margin: 10px 0 4px;
+            font-size: 13px;
+            font-weight: 700;
+            color: var(--text);
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 3px;
+        }
+        .md-heading:first-child { margin-top: 0; }
+        .md-para { margin: 5px 0; line-height: 1.55; }
+        .md-para:first-child { margin-top: 0; }
+        .md-para:last-child { margin-bottom: 0; }
+        .md-list { margin: 5px 0; padding-left: 18px; line-height: 1.55; }
+        .md-list li { margin: 3px 0; }
+        .msg code {
+            background: var(--elevated);
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            padding: 1px 4px;
+            font-size: 11px;
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        }
+        .date-chips {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-top: 8px;
+        }
+        .date-chip {
+            background: var(--elevated);
+            color: var(--text);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 4px 8px;
+            font-size: 11px;
+            cursor: pointer;
+        }
+        .date-chip:hover { border-color: var(--accent); color: var(--accent); }
         #messages {
             flex: 1;
             overflow-y: auto;

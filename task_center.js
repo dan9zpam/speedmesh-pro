@@ -74,6 +74,13 @@
             #mesh-ai-pop-reply table { width:100%; border-collapse:collapse; font-size:11px; margin:4px 0; }
             #mesh-ai-pop-reply th, #mesh-ai-pop-reply td { border:1px solid var(--mesh-tc-border-subtle, #334155); padding:4px 6px; text-align:left; }
             #mesh-ai-pop-reply th { background:var(--mesh-tc-surface, #0f172a); font-weight:600; }
+            #mesh-ai-pop-reply .md-heading { margin:8px 0 4px; font-size:12px; font-weight:700; border-bottom:1px solid var(--mesh-tc-border-subtle, #334155); padding-bottom:2px; }
+            #mesh-ai-pop-reply .md-heading:first-child { margin-top:0; }
+            #mesh-ai-pop-reply .md-para { margin:4px 0; line-height:1.5; }
+            #mesh-ai-pop-reply .md-list { margin:4px 0; padding-left:16px; line-height:1.5; }
+            #mesh-ai-pop-reply .md-list li { margin:2px 0; }
+            #mesh-ai-pop-reply .mesh-pop-chips { display:flex; flex-wrap:wrap; gap:5px; margin-top:6px; }
+            #mesh-task-center .mesh-pop-chip { padding:3px 7px; font-size:11px; border-radius:6px; }
             .mesh-ai-pop-form { display:flex; gap:6px; align-items:center; }
             #mesh-ai-pop-input {
                 flex:1; min-width:0; height:34px; padding:0 10px; border-radius:9px;
@@ -140,47 +147,68 @@
 
         let compactNanoSession = null;
         let compactBusy = false;
+        let compactPendingGrade = null;
 
         function renderCompactReply(text) {
             const bridge = window.MeshChromeBridge;
             aiReply.hidden = false;
             aiReply.dataset.rawText = String(text || '');
             if (aiCopy) aiCopy.hidden = !text;
-            if (!bridge || typeof bridge.parseMarkdownBlocks !== 'function') {
+            if (bridge && typeof bridge.renderMarkdownInto === 'function') {
+                bridge.renderMarkdownInto(aiReply, text);
+            } else {
                 aiReply.textContent = String(text || '');
-                return;
             }
-            const blocks = bridge.parseMarkdownBlocks(text);
-            if (!blocks.some(b => b.type === 'table')) {
-                aiReply.textContent = String(text || '');
-                return;
-            }
-            aiReply.innerHTML = '';
-            for (const b of blocks) {
-                if (b.type === 'text') {
-                    const div = document.createElement('div');
-                    div.textContent = b.content;
-                    aiReply.append(div);
-                } else if (b.type === 'table') {
-                    const table = document.createElement('table');
-                    const thead = document.createElement('thead');
-                    const hr = document.createElement('tr');
-                    b.headers.forEach(h => { const th = document.createElement('th'); th.textContent = h; hr.append(th); });
-                    thead.append(hr);
-                    table.append(thead);
-                    const tbody = document.createElement('tbody');
-                    b.rows.forEach(r => {
-                        const tr = document.createElement('tr');
-                        for (let i = 0; i < b.headers.length; i++) {
-                            const td = document.createElement('td');
-                            td.textContent = r[i] !== undefined ? r[i] : '';
-                            tr.append(td);
-                        }
-                        tbody.append(tr);
-                    });
-                    table.append(tbody);
-                    aiReply.append(table);
-                }
+        }
+
+        function showCompactGradeConfirm(entries, column) {
+            compactPendingGrade = null;
+            const colLabel = column.month ? `${column.label} (${column.month})` : column.label;
+            renderCompactReply(
+                `### Выставить оценки на «${colLabel}»?\n` +
+                entries.slice(0, 8).map(e => `- **${e.name}** -> **${e.grade}**`).join('\n')
+            );
+            const chips = document.createElement('div');
+            chips.className = 'mesh-pop-chips';
+            const okBtn = document.createElement('button');
+            okBtn.type = 'button';
+            okBtn.className = 'mesh-pop-chip';
+            okBtn.textContent = `Подтвердить (${entries.length})`;
+            const cancelBtn = document.createElement('button');
+            cancelBtn.type = 'button';
+            cancelBtn.className = 'mesh-pop-chip';
+            cancelBtn.textContent = 'Отмена';
+            cancelBtn.onclick = () => renderCompactReply('Выставление отменено.');
+            okBtn.onclick = async () => {
+                okBtn.disabled = true;
+                cancelBtn.disabled = true;
+                okBtn.textContent = 'Выставляю...';
+                const payload = entries.map(e => ({ name: e.name, grade: e.grade, colIndex: column.colIndex, weight: 1 }));
+                const res = await window.MeshChromeBridge.submitGradesOnPage(payload);
+                if (res.error) renderCompactReply(res.error);
+                else renderCompactReply(`### Готово\n- Выставлено: **${res.okCount}**\n- Ошибок: **${res.failCount}**`);
+            };
+            chips.append(okBtn, cancelBtn);
+            aiReply.append(chips);
+        }
+
+        function askCompactDate(cmd, activeData) {
+            compactPendingGrade = { cmd, activeData };
+            const preview = cmd.entries.slice(0, 5).map(e => `**${e.name}** -> **${e.grade}**`).join(', ');
+            renderCompactReply(`На какую дату поставить (${preview})?\nВыберите урок ниже или введите дату:`);
+            const avail = window.MeshChromeBridge.getAvailableLessonColumns(activeData);
+            if (avail.length > 0) {
+                const chips = document.createElement('div');
+                chips.className = 'mesh-pop-chips';
+                avail.slice(-8).forEach(col => {
+                    const b = document.createElement('button');
+                    b.type = 'button';
+                    b.className = 'mesh-pop-chip';
+                    b.textContent = col.month ? `${col.label} (${col.month.slice(0, 3)})` : col.label;
+                    b.onclick = () => showCompactGradeConfirm(cmd.entries, col);
+                    chips.append(b);
+                });
+                aiReply.append(chips);
             }
         }
 
@@ -196,6 +224,42 @@
 
         async function runCompactQuestion(question) {
             if (compactBusy || !question) return;
+            const bridge = window.MeshChromeBridge;
+            if (bridge && compactPendingGrade) {
+                if (/^(?:отмена|не надо|стоп|cancel)$/i.test(question)) {
+                    compactPendingGrade = null;
+                    renderCompactReply('Выставление отменено.');
+                    return;
+                }
+                const cols = bridge.matchLessonColumnsByDate(compactPendingGrade.activeData, question);
+                if (cols.length === 1) {
+                    showCompactGradeConfirm(compactPendingGrade.cmd.entries, cols[0]);
+                    return;
+                }
+                renderCompactReply(`Колонка с датой «${question}» не найдена. Введите другую дату или «отмена».`);
+                return;
+            }
+            if (bridge) {
+                const activeSnap = bridge.extractPageContext();
+                if (activeSnap?.students?.length > 0) {
+                    const gCmd = bridge.parseGradeCommand(question, activeSnap);
+                    if (gCmd) {
+                        if (gCmd.entries.length === 0) {
+                            renderCompactReply('Студент не найден в открытом журнале. Уточните фамилию.');
+                            return;
+                        }
+                        if (gCmd.dateQuery) {
+                            const cols = bridge.matchLessonColumnsByDate(activeSnap, gCmd.dateQuery);
+                            if (cols.length === 1) {
+                                showCompactGradeConfirm(gCmd.entries, cols[0]);
+                                return;
+                            }
+                        }
+                        askCompactDate(gCmd, activeSnap);
+                        return;
+                    }
+                }
+            }
             compactBusy = true;
             aiSend.disabled = true;
             aiInput.disabled = true;

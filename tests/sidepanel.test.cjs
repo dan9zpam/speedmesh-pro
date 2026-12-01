@@ -468,13 +468,13 @@ test('summary markdown tables, parseMarkdownBlocks, table intent, compact toggle
     assert.ok(md.includes('| Студент | Ср. балл | Оценок | Пропуски н | Статус |'));
     assert.ok(md.includes('| Петров Пётр | 2,60 | 3 | 5 | Риск |'));
 
-    const blocks = bridge.parseMarkdownBlocks(`Сводка по группе:\n${md}\nИтог: 1 студент в зоне риска.`);
-    assert.equal(blocks.length, 3);
-    assert.equal(blocks[0].type, 'text');
+    const blocks = bridge.parseMarkdownBlocks(`### Сводка по группе\n${md}\n- **Петров Пётр**: риск аттестации\n1. Вызвать на добор`);
+    assert.equal(blocks[0].type, 'heading');
     assert.equal(blocks[1].type, 'table');
     assert.deepEqual(blocks[1].headers, ['Студент', 'Ср. балл', 'Оценок', 'Пропуски н', 'Статус']);
     assert.equal(blocks[1].rows.length, 2);
-    assert.equal(blocks[2].type, 'text');
+    assert.equal(blocks[2].type, 'ul');
+    assert.equal(blocks[3].type, 'ol');
 
     assert.equal(bridge.detectIntent('Сделай таблицу по сводке'), 'table');
     assert.ok(bridge.buildPresetPrompt('summary', data).includes('Markdown-таблица'));
@@ -483,4 +483,52 @@ test('summary markdown tables, parseMarkdownBlocks, table intent, compact toggle
     const bg = fs.readFileSync(path.join(__dirname, '../background.js'), 'utf8');
     assert.ok(html.includes('id="toggle-compact"'));
     assert.ok(bg.includes('toggleMeshSidePanel'));
+});
+
+test('parseGradeCommand, matchLessonColumnsByDate and renderMarkdownInto work safely and accurately', () => {
+    const journal = {
+        title: 'ОП.09 / ИС-21',
+        students: [
+            { name: 'Иванов Иван', avg: '4,50', marks: [5, 4], absences: 0, excused: 0 },
+            { name: 'Петров Пётр', avg: '3,20', marks: [3, 3], absences: 1, excused: 0 }
+        ],
+        lessonColumns: [
+            { colIndex: 1, label: '9 ЦДЗ', month: 'Октябрь', isTopicAvg: false, isSummary: false, isActionCol: false },
+            { colIndex: 2, label: '14 ПЗ', month: 'Ноябрь', isTopicAvg: false, isSummary: false, isActionCol: false },
+            { colIndex: 3, label: 'ср. балл по теме', month: 'Ноябрь', isTopicAvg: true, isSummary: false, isActionCol: false }
+        ]
+    };
+
+    // Без даты -> dateQuery === null (ассистент спросит дату)
+    const cmdNoDate = bridge.parseGradeCommand('Поставь Иванову 5', journal);
+    assert.deepEqual(cmdNoDate.entries, [{ name: 'Иванов Иван', grade: 5 }]);
+    assert.equal(cmdNoDate.dateQuery, null);
+
+    // Несколько студентов + дата
+    const cmdWithDate = bridge.parseGradeCommand('Выстави Иванову 5 и Петрову 4 на 14.11', journal);
+    assert.deepEqual(cmdWithDate.entries, [
+        { name: 'Иванов Иван', grade: 5 },
+        { name: 'Петров Пётр', grade: 4 }
+    ]);
+    assert.equal(cmdWithDate.dateQuery, '14.11');
+
+    const matchedCols = bridge.matchLessonColumnsByDate(journal, '14.11');
+    assert.equal(matchedCols.length, 1);
+    assert.equal(matchedCols[0].colIndex, 2);
+
+    // Всем студентам
+    const cmdAll = bridge.parseGradeCommand('Поставь всем 5', journal);
+    assert.equal(cmdAll.entries.length, 2);
+    assert.equal(cmdAll.isAll, true);
+
+    // Безопасный рендер Markdown (без XSS)
+    const dom = new JSDOM('<!DOCTYPE html><html><body><div id="out"></div></body></html>');
+    const out = dom.window.document.getElementById('out');
+    bridge.renderMarkdownInto(out, '### Итоги\n\n- **Иванов**: `5,00`\n- <script>alert(1)</script>');
+    assert.equal(out.querySelectorAll('h4').length, 1);
+    assert.equal(out.querySelectorAll('ul > li').length, 2);
+    assert.equal(out.querySelectorAll('strong').length, 1);
+    assert.equal(out.querySelectorAll('code').length, 1);
+    assert.equal(out.querySelectorAll('script').length, 0);
+    dom.window.close();
 });

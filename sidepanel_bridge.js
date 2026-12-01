@@ -243,8 +243,13 @@
             '4. НЕ пересчитывай средние баллы заново — бери готовые цифры из ФАКТОВ.',
             '5. Если открыта не страница журнала (справка, расписание, форма), отвечай по тексту и разделам страницы; не пиши «журнал не найден», если вопрос касается самой страницы.',
             '6. Если в какой-то категории данных нет — прямо напиши «нет».',
-            '7. Когда просят сводку или таблицу, оформляй табличные данные в стандартном Markdown-формате: строка заголовков через `|`, затем строка разделителей `| --- | --- |`, затем строки данных.',
-            '8. Формат: короткие нумерованные списки, Markdown-таблицы и конкретные шаги (до 20 строк), сразу готовые к работе.'
+            '7. Когда просят сводку или таблицу, оформляй табличные данные в стандартном Markdown-формате: строка заголовков через `|`, затем `| --- | --- |`, затем строки данных.',
+            '8. Правила чистого текста (НЕ пиши кашей в один абзац):',
+            '   - Делай короткие заголовки через `### Заголовок`.',
+            '   - Разделяй абзацы и блоки пустой строкой.',
+            '   - Каждый пункт списка пиши с новой строки через `- ` или `1. `.',
+            '   - Выделяй ключевые фамилии и цифры через `**жирный**`.',
+            '   - Один абзац — не длиннее 2 предложений.'
         ].join('\n');
     }
 
@@ -518,14 +523,38 @@
         return lines.join('\n');
     }
 
+    function parseInlineMarkdown(text) {
+        const str = String(text || '');
+        const tokens = [];
+        const re = /(\*\*([^*]+)\*\*|`([^`]+)`)/g;
+        let lastIndex = 0;
+        let match;
+        while ((match = re.exec(str)) !== null) {
+            if (match.index > lastIndex) {
+                tokens.push({ type: 'text', value: str.slice(lastIndex, match.index) });
+            }
+            if (match[2] !== undefined) {
+                tokens.push({ type: 'bold', value: match[2] });
+            } else if (match[3] !== undefined) {
+                tokens.push({ type: 'code', value: match[3] });
+            }
+            lastIndex = re.lastIndex;
+        }
+        if (lastIndex < str.length) {
+            tokens.push({ type: 'text', value: str.slice(lastIndex) });
+        }
+        return tokens;
+    }
+
     function parseMarkdownBlocks(text) {
         const rawLines = String(text || '').replace(/\r\n/g, '\n').split('\n');
         const blocks = [];
-        let textBuf = [];
-        const flushText = () => {
-            const joined = textBuf.join('\n').trim();
-            if (joined) blocks.push({ type: 'text', content: joined });
-            textBuf = [];
+        let paraBuf = [];
+
+        const flushPara = () => {
+            const joined = paraBuf.join('\n').trim();
+            if (joined) blocks.push({ type: 'paragraph', content: joined });
+            paraBuf = [];
         };
         const splitRow = (line) => {
             const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '');
@@ -539,10 +568,19 @@
         let i = 0;
         while (i < rawLines.length) {
             const line = rawLines[i];
+            const trimmed = line.trim();
+
+            if (!trimmed) {
+                flushPara();
+                i++;
+                continue;
+            }
+
+            // 1. Markdown-таблица
             const next = rawLines[i + 1];
-            if (line.includes('|') && next && next.includes('|') && isSeparatorRow(next)) {
-                flushText();
-                const headers = splitRow(line);
+            if (trimmed.includes('|') && next && next.includes('|') && isSeparatorRow(next)) {
+                flushPara();
+                const headers = splitRow(trimmed);
                 const rows = [];
                 i += 2;
                 while (i < rawLines.length && rawLines[i].includes('|') && rawLines[i].trim() !== '') {
@@ -552,11 +590,327 @@
                 blocks.push({ type: 'table', headers, rows });
                 continue;
             }
-            textBuf.push(line);
+
+            // 2. Заголовки (#, ##, ###)
+            const headingMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
+            if (headingMatch) {
+                flushPara();
+                blocks.push({ type: 'heading', level: headingMatch[1].length, content: headingMatch[2].trim() });
+                i++;
+                continue;
+            }
+
+            // 3. Маркированный список (- / * / •)
+            if (/^[-*•]\s+/.test(trimmed)) {
+                flushPara();
+                const items = [];
+                while (i < rawLines.length && /^[-*•]\s+/.test(rawLines[i].trim())) {
+                    items.push(rawLines[i].trim().replace(/^[-*•]\s+/, ''));
+                    i++;
+                }
+                blocks.push({ type: 'ul', items });
+                continue;
+            }
+
+            // 4. Нумерованный список (1. / 1))
+            if (/^\d+[.)]\s+/.test(trimmed)) {
+                flushPara();
+                const items = [];
+                while (i < rawLines.length && /^\d+[.)]\s+/.test(rawLines[i].trim())) {
+                    items.push(rawLines[i].trim().replace(/^\d+[.)]\s+/, ''));
+                    i++;
+                }
+                blocks.push({ type: 'ol', items });
+                continue;
+            }
+
+            paraBuf.push(trimmed);
             i++;
         }
-        flushText();
+        flushPara();
         return blocks;
+    }
+
+    function appendInlineTokens(el, text) {
+        const doc = el.ownerDocument;
+        for (const tok of parseInlineMarkdown(text)) {
+            if (tok.type === 'bold') {
+                const strong = doc.createElement('strong');
+                strong.textContent = tok.value;
+                el.appendChild(strong);
+            } else if (tok.type === 'code') {
+                const code = doc.createElement('code');
+                code.textContent = tok.value;
+                el.appendChild(code);
+            } else {
+                el.appendChild(doc.createTextNode(tok.value));
+            }
+        }
+    }
+
+    function renderMarkdownInto(container, text) {
+        const doc = container.ownerDocument;
+        container.dataset.rawText = String(text || '');
+        container.innerHTML = '';
+        const blocks = parseMarkdownBlocks(text);
+        if (blocks.length === 0) {
+            container.textContent = String(text || '');
+            return;
+        }
+        for (const block of blocks) {
+            if (block.type === 'heading') {
+                const h = doc.createElement('h4');
+                h.className = 'md-heading';
+                appendInlineTokens(h, block.content);
+                container.appendChild(h);
+            } else if (block.type === 'paragraph') {
+                const p = doc.createElement('p');
+                p.className = 'md-para';
+                appendInlineTokens(p, block.content);
+                container.appendChild(p);
+            } else if (block.type === 'ul' || block.type === 'ol') {
+                const list = doc.createElement(block.type);
+                list.className = 'md-list';
+                for (const item of block.items) {
+                    const li = doc.createElement('li');
+                    appendInlineTokens(li, item);
+                    list.appendChild(li);
+                }
+                container.appendChild(list);
+            } else if (block.type === 'table') {
+                const wrap = doc.createElement('div');
+                wrap.className = 'md-table-wrap';
+                const table = doc.createElement('table');
+                table.className = 'md-table';
+                const thead = doc.createElement('thead');
+                const hr = doc.createElement('tr');
+                for (const h of block.headers) {
+                    const th = doc.createElement('th');
+                    appendInlineTokens(th, h);
+                    hr.appendChild(th);
+                }
+                thead.appendChild(hr);
+                table.appendChild(thead);
+                const tbody = doc.createElement('tbody');
+                for (const row of block.rows) {
+                    const tr = doc.createElement('tr');
+                    for (let c = 0; c < block.headers.length; c++) {
+                        const td = doc.createElement('td');
+                        appendInlineTokens(td, row[c] !== undefined ? row[c] : '');
+                        tr.appendChild(td);
+                    }
+                    tbody.appendChild(tr);
+                }
+                table.appendChild(tbody);
+                wrap.appendChild(table);
+                container.appendChild(wrap);
+            }
+        }
+    }
+
+    function parseGradeCommand(text, data) {
+        const raw = String(text || '').trim();
+        if (!/(?:поставь|выстави|поставьте|выставьте|проставь)/i.test(raw)) {
+            return null;
+        }
+        const students = Array.isArray(data?.students) ? data.students : [];
+        // Ищем явное указание даты ("на 14", "за 14.11", "14 ноября", "на 2 число")
+        let dateQuery = null;
+        const dateMatch = raw.match(/(?:на|за)\s+(\d{1,2}(?:[./]\d{1,2})?(?:\s+(?:январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр|октябр|ноябр|декабр)[а-яё]*)?)/i)
+            || raw.match(/\b(\d{1,2}[./]\d{1,2})\b/);
+        if (dateMatch) {
+            dateQuery = dateMatch[1].trim();
+        }
+        // Убираем фрагмент даты перед поиском оценки, чтобы день месяца (например "на 2" или "на 4") не перепутался с оценкой!
+        const withoutDate = dateMatch ? raw.replace(dateMatch[0], ' ') : raw;
+
+        const entries = [];
+        // Случай "поставь всем 5"
+        const allMatch = withoutDate.match(/всем\s+(?:оценк[уи]\s+)?([2345])\b/i);
+        if (allMatch) {
+            const grade = Number(allMatch[1]);
+            for (const s of students) {
+                entries.push({ name: s.name, grade });
+            }
+            return { entries, dateQuery, isAll: true };
+        }
+
+        // Разбиваем по запятым / союзу "и" для команд вида "поставь Иванову 5 и Петрову 4"
+        const chunks = withoutDate.split(/(?:,|;|\s+и\s+)/i);
+        for (const chunk of chunks) {
+            const gradeMatch = chunk.match(/(?:^|\s)([2345])(?=\s|$|[.,!?;])/);
+            if (!gradeMatch) continue;
+            const grade = Number(gradeMatch[1]);
+            const matched = findMentionedStudents(chunk, data);
+            for (const s of matched) {
+                if (!entries.some(e => e.name === s.name)) {
+                    entries.push({ name: s.name, grade });
+                }
+            }
+        }
+
+        if (entries.length === 0) {
+            // Если фамилия не сматчилась с журналом, но оценка есть — вернём команду с пустым entries для вежливого уточнения
+            const fallbackGrade = withoutDate.match(/(?:^|\s)([2345])(?=\s|$|[.,!?;])/);
+            if (fallbackGrade) {
+                return { entries: [], dateQuery, unmatchedText: raw, fallbackGrade: Number(fallbackGrade[1]) };
+            }
+            return null;
+        }
+        return { entries, dateQuery, isAll: false };
+    }
+
+    function getAvailableLessonColumns(data) {
+        const cols = Array.isArray(data?.lessonColumns) ? data.lessonColumns : [];
+        return cols.filter(c => !c.isTopicAvg && !c.isSummary && !c.isActionCol && typeof c.colIndex === 'number');
+    }
+
+    function matchLessonColumnsByDate(data, dateQuery) {
+        const avail = getAvailableLessonColumns(data);
+        const q = String(dateQuery || '').trim().toLowerCase();
+        if (!q) return [];
+        const dayMatch = q.match(/^(\d{1,2})(?:[./](\d{1,2}))?/);
+        const targetDay = dayMatch ? String(Number(dayMatch[1])) : null;
+        const monthMap = {
+            '01': 'январ', '1': 'январ', '02': 'феврал', '2': 'феврал', '03': 'март', '3': 'март',
+            '04': 'апрел', '4': 'апрел', '05': 'ма', '5': 'ма', '06': 'июн', '6': 'июн',
+            '07': 'июл', '7': 'июл', '08': 'август', '8': 'август', '09': 'сентябр', '9': 'сентябр',
+            '10': 'октябр', '11': 'ноябр', '12': 'декабр'
+        };
+        let targetMonthStem = dayMatch && dayMatch[2] ? monthMap[dayMatch[2]] : null;
+        if (!targetMonthStem) {
+            const mWord = q.match(/(январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр|октябр|ноябр|декабр)/i);
+            if (mWord) targetMonthStem = mWord[1].toLowerCase().slice(0, 4);
+        }
+
+        const matched = avail.filter(c => {
+            const lbl = String(c.label || '').toLowerCase();
+            const month = String(c.month || '').toLowerCase();
+            if (targetDay) {
+                const dayHit = new RegExp(`(?:^|\\D)0?${targetDay}(?:\\D|$)`).test(lbl);
+                if (!dayHit) return false;
+                if (targetMonthStem && month && !month.includes(targetMonthStem)) return false;
+                return true;
+            }
+            return lbl.includes(q) || (month && `${lbl} ${month}`.includes(q));
+        });
+        return matched;
+    }
+
+    // Самодостаточная функция для chrome.scripting.executeScript: выставляет оценки через API МЭШ СПО
+    async function submitGradesOnPage(requests) {
+        if (!Array.isArray(requests) || requests.length === 0) {
+            return { okCount: 0, failCount: 0, results: [], error: 'Список оценок пуст' };
+        }
+        const getCookie = name => {
+            const m = document.cookie.match(new RegExp('(?:^|; )' + name + '=([^;]*)'));
+            return m ? decodeURIComponent(m[1]) : '';
+        };
+        let stored = {};
+        try { stored = JSON.parse(sessionStorage.getItem('MESH_AUTH_HEADERS') || sessionStorage.getItem('MESH_KTP_HEADERS') || '{}'); } catch {}
+        const aupd = (stored.Authorization || stored.authorization || '').replace(/^Bearer\s+/i, '') || getCookie('aupd_token');
+        const profileId = stored['Profile-Id'] || stored['profile-id'] || getCookie('profile_id') || localStorage.getItem('MES_API_PROFILE_ID') || '';
+        if (!aupd || !profileId) {
+            return { okCount: 0, failCount: requests.length, results: [], error: 'Нет авторизации МЭШ. Обновите страницу журнала.' };
+        }
+
+        const rows = Array.from(document.querySelectorAll('tbody tr')).filter(tr => tr.querySelectorAll('td').length >= 2);
+        const rowByName = new Map();
+        for (const tr of rows) {
+            const cells = Array.from(tr.children).filter(el => el.tagName === 'TD' || el.tagName === 'TH');
+            if (cells.length < 2) continue;
+            const clean = (cells[0].textContent || '').replace(/\s+/g, ' ').trim().replace(/^\d+\s*\.?\s*/, '').trim().toLowerCase();
+            if (clean) rowByName.set(clean, cells);
+        }
+
+        const gsIds = [50365, 35133, 40166];
+        const results = [];
+        let okCount = 0;
+        let failCount = 0;
+        let fatalStop = false;
+
+        for (const req of requests) {
+            if (fatalStop) {
+                failCount++;
+                results.push({ name: req.name, grade: req.grade, ok: false, error: 'Остановлено после ошибки сервера' });
+                continue;
+            }
+            const cells = rowByName.get(String(req.name || '').trim().toLowerCase());
+            const td = cells ? cells[req.colIndex] : null;
+            const markNode = td ? (td.hasAttribute('data-test-component') ? td : td.querySelector('[data-test-component*="markCell"]')) : null;
+            const attr = markNode?.getAttribute('data-test-component') || '';
+            const parts = attr.replace('markCell-', '').split('_');
+            const studentId = parseInt(parts[0], 10);
+            const lessonId = parseInt(parts[1], 10);
+            const domCfId = parts[2] && parts[2] !== 'null' && parts[2] !== 'undefined' ? parseInt(parts[2], 10) : null;
+
+            if (!studentId || !lessonId) {
+                failCount++;
+                results.push({ name: req.name, grade: req.grade, ok: false, error: 'Ячейка урока заблокирована или не найдена' });
+                continue;
+            }
+
+            let posted = false;
+            let lastErr = '';
+            const cfCandidates = domCfId ? [domCfId, null] : [null];
+            for (const cf of cfCandidates) {
+                if (posted || fatalStop) break;
+                for (const gs of gsIds) {
+                    const headers = new Headers();
+                    headers.set('Accept', 'application/json');
+                    headers.set('Content-Type', 'application/json');
+                    headers.set('Authorization', `Bearer ${aupd}`);
+                    headers.set('Profile-Id', String(profileId));
+                    headers.set('x-mes-subsystem', 'journalw');
+                    const payload = {
+                        comment: '',
+                        is_exam: false,
+                        is_criterion: false,
+                        is_point: false,
+                        point_date: '',
+                        schedule_lesson_id: lessonId,
+                        student_profile_id: studentId,
+                        teacher_id: parseInt(profileId, 10),
+                        control_form_id: cf,
+                        weight: Number(req.weight || 1),
+                        theme_frame_integration_id: null,
+                        course_lesson_topic_id: null,
+                        grade_origins: [{ grade_origin: String(req.grade), grade_system_id: gs }],
+                        grade_system_type: false
+                    };
+                    try {
+                        const res = await fetch('https://school.mos.ru/api/profeducation/core/teacher/v1/marks', {
+                            method: 'POST',
+                            headers,
+                            credentials: 'include',
+                            body: JSON.stringify(payload),
+                            signal: AbortSignal.timeout(20000)
+                        });
+                        if (res.ok) {
+                            posted = true;
+                            break;
+                        }
+                        lastErr = `HTTP ${res.status}`;
+                        if (res.status === 401 || res.status === 403 || res.status === 429 || res.status >= 500) {
+                            fatalStop = true;
+                            break;
+                        }
+                    } catch (err) {
+                        lastErr = err?.message || 'Ошибка сети';
+                        fatalStop = true;
+                        break;
+                    }
+                }
+            }
+            if (posted) {
+                okCount++;
+                results.push({ name: req.name, grade: req.grade, ok: true });
+            } else {
+                failCount++;
+                results.push({ name: req.name, grade: req.grade, ok: false, error: lastErr || 'Не удалось выставить' });
+            }
+        }
+        return { okCount, failCount, results };
     }
 
     function detectIntent(text) {
@@ -925,11 +1279,15 @@
         const totalCols = grid.reduce((max, row) => Math.max(max, row.length), 0);
         for (let c = 1; c < totalCols; c++) {
             const parts = [];
+            let month = '';
             let isToday = false;
             for (let r = 0; r < grid.length; r++) {
                 const cell = grid[r]?.[c];
                 if (!cell) continue;
                 if (cell.isToday) isToday = true;
+                if (cell.cs > 1 && MONTHS_RE.test(cell.txt)) {
+                    month = cell.txt;
+                }
                 if (cell.cs === 1 && cell.txt && !parts.includes(cell.txt)) {
                     parts.push(cell.txt);
                 }
@@ -938,7 +1296,7 @@
             const lower = label.toLowerCase();
             const isTopicAvg = lower.includes('по теме') || (lower.includes('теме') && lower.includes('балл')) || lower.includes('ср. балл');
             const isSummary = !isTopicAvg && (lower === 'ср.' || lower === 'ср' || lower.includes('итог') || lower.includes('аттест'));
-            colHeadersMap.push({ label, isToday, isTopicAvg, isSummary, marksCount: 0, topicAvgFilled: false, missingHomework: false, isActionCol: false });
+            colHeadersMap.push({ colIndex: c, label, month, isToday, isTopicAvg, isSummary, marksCount: 0, topicAvgFilled: false, missingHomework: false, isActionCol: false });
         }
 
         const students = [];
@@ -1386,7 +1744,13 @@
         buildParentNoticePrompt,
         buildDynamicsPrompt,
         buildSummaryMarkdownTable,
+        parseInlineMarkdown,
         parseMarkdownBlocks,
+        renderMarkdownInto,
+        parseGradeCommand,
+        getAvailableLessonColumns,
+        matchLessonColumnsByDate,
+        submitGradesOnPage,
         detectIntent,
         simulateStudentGrade,
         auditJournal,

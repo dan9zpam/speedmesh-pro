@@ -56,6 +56,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let currentDynamics = null;
     let curatorGroups = [];
     let simMarks = [];
+    let pendingGradeCmd = null;
     let isBusy = false;
     let nanoSession = null;
     let chatHistory = [];
@@ -182,48 +183,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     function renderMessageContent(container, text) {
-        container.dataset.rawText = String(text || '');
-        const blocks = bridge.parseMarkdownBlocks(text);
-        if (!blocks.some(b => b.type === 'table')) {
-            container.textContent = String(text || '');
-            return;
-        }
-        container.innerHTML = '';
-        for (const block of blocks) {
-            if (block.type === 'text') {
-                const div = document.createElement('div');
-                div.className = 'md-text';
-                div.textContent = block.content;
-                container.appendChild(div);
-            } else if (block.type === 'table') {
-                const wrap = document.createElement('div');
-                wrap.className = 'md-table-wrap';
-                const table = document.createElement('table');
-                table.className = 'md-table';
-                const thead = document.createElement('thead');
-                const hr = document.createElement('tr');
-                for (const h of block.headers) {
-                    const th = document.createElement('th');
-                    th.textContent = h;
-                    hr.appendChild(th);
-                }
-                thead.appendChild(hr);
-                table.appendChild(thead);
-                const tbody = document.createElement('tbody');
-                for (const row of block.rows) {
-                    const tr = document.createElement('tr');
-                    for (let c = 0; c < block.headers.length; c++) {
-                        const td = document.createElement('td');
-                        td.textContent = row[c] !== undefined ? row[c] : '';
-                        tr.appendChild(td);
-                    }
-                    tbody.appendChild(tr);
-                }
-                table.appendChild(tbody);
-                wrap.appendChild(table);
-                container.appendChild(wrap);
-            }
-        }
+        bridge.renderMarkdownInto(container, text);
     }
 
     function appendMessage(role, text, isError = false) {
@@ -867,12 +827,163 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 
+    function showGradeConfirmation(entries, column) {
+        pendingGradeCmd = null;
+        const colLabel = column.month ? `${column.label} (${column.month})` : column.label;
+        const lines = [
+            `### Подтверждение выставления оценок`,
+            `Урок: **${colLabel}**`,
+            ...entries.slice(0, 12).map(e => `- **${e.name}** -> **${e.grade}**`),
+            entries.length > 12 ? `- ...и ещё ${entries.length - 12} студ.` : ''
+        ].filter(Boolean).join('\n');
+
+        const body = appendMessage('assistant', lines);
+        const bar = document.createElement('div');
+        bar.className = 'action-bar';
+
+        const confirmBtn = document.createElement('button');
+        confirmBtn.className = 'primary-btn';
+        confirmBtn.textContent = `Выставить (${entries.length})`;
+        const cancelBtn = document.createElement('button');
+        cancelBtn.className = 'tool-btn';
+        cancelBtn.textContent = 'Отмена';
+
+        cancelBtn.onclick = () => {
+            bar.remove();
+            appendMessage('assistant', 'Выставление отменено.');
+        };
+
+        confirmBtn.onclick = async () => {
+            confirmBtn.disabled = true;
+            cancelBtn.disabled = true;
+            confirmBtn.textContent = 'Выставляю...';
+            try {
+                const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+                if (!tab?.id) throw new Error('Вкладка журнала не найдена.');
+                const payload = entries.map(e => ({ name: e.name, grade: e.grade, colIndex: column.colIndex, weight: 1 }));
+                const resArr = await chrome.scripting.executeScript({
+                    target: { tabId: tab.id },
+                    func: bridge.submitGradesOnPage,
+                    args: [payload]
+                });
+                const res = resArr?.[0]?.result;
+                if (!res) throw new Error('Не получен ответ от вкладки журнала.');
+                bar.remove();
+                if (res.error) {
+                    appendMessage('assistant', res.error, true);
+                    return;
+                }
+                const failed = (res.results || []).filter(r => !r.ok);
+                const report = [
+                    `### Выставление завершено`,
+                    `- Успешно: **${res.okCount}**`,
+                    `- Ошибок: **${res.failCount}**`,
+                    ...failed.slice(0, 6).map(f => `- ${f.name}: ${f.error}`),
+                    res.okCount > 0 ? '\nОбновите страницу журнала, чтобы увидеть новые оценки в таблице МЭШ.' : ''
+                ].filter(Boolean).join('\n');
+                appendMessage('assistant', report);
+            } catch (err) {
+                bar.remove();
+                appendMessage('assistant', err.message, true);
+            }
+        };
+
+        bar.appendChild(confirmBtn);
+        bar.appendChild(cancelBtn);
+        body.parentElement.appendChild(bar);
+        messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    function askDateForGrades(cmd) {
+        pendingGradeCmd = cmd;
+        const avail = bridge.getAvailableLessonColumns(rawContext);
+        const listPreview = cmd.entries.slice(0, 6).map(e => `**${e.name}** -> **${e.grade}**`).join(', ')
+            + (cmd.entries.length > 6 ? ` и ещё ${cmd.entries.length - 6}` : '');
+        const text = `На какую дату выставить оценки (${listPreview})?\n\nВыберите урок ниже или напишите дату в чат (например: **14** или **14.11**).`;
+        const body = appendMessage('assistant', text);
+
+        if (avail.length > 0) {
+            const chips = document.createElement('div');
+            chips.className = 'date-chips';
+            avail.slice(-10).forEach(col => {
+                const chip = document.createElement('button');
+                chip.type = 'button';
+                chip.className = 'date-chip';
+                chip.textContent = col.month ? `${col.label} (${col.month.slice(0, 3)})` : col.label;
+                chip.onclick = () => {
+                    chips.remove();
+                    showGradeConfirmation(cmd.entries, col);
+                };
+                chips.appendChild(chip);
+            });
+            body.parentElement.appendChild(chips);
+            messagesEl.scrollTop = messagesEl.scrollHeight;
+        }
+    }
+
     async function handleSend() {
         const text = promptInput.value.trim();
         if (!text) return;
         promptInput.value = '';
         if (!rawContext) {
             await scanActiveTab();
+        }
+
+        // Если ждём от пользователя дату для выставления оценок
+        if (pendingGradeCmd && rawContext?.students?.length > 0) {
+            appendMessage('user', text);
+            if (/^(?:отмена|не надо|стоп|cancel)$/i.test(text)) {
+                pendingGradeCmd = null;
+                appendMessage('assistant', 'Выставление отменено.');
+                return;
+            }
+            const cols = bridge.matchLessonColumnsByDate(rawContext, text);
+            if (cols.length === 1) {
+                showGradeConfirmation(pendingGradeCmd.entries, cols[0]);
+                return;
+            }
+            if (cols.length > 1) {
+                const body = appendMessage('assistant', `Найдено несколько уроков на «${text}». Уточните колонку:`);
+                const chips = document.createElement('div');
+                chips.className = 'date-chips';
+                cols.slice(0, 10).forEach(col => {
+                    const chip = document.createElement('button');
+                    chip.type = 'button';
+                    chip.className = 'date-chip';
+                    chip.textContent = col.month ? `${col.label} (${col.month})` : col.label;
+                    chip.onclick = () => {
+                        chips.remove();
+                        showGradeConfirmation(pendingGradeCmd.entries, col);
+                    };
+                    chips.appendChild(chip);
+                });
+                body.parentElement.appendChild(chips);
+                messagesEl.scrollTop = messagesEl.scrollHeight;
+                return;
+            }
+            appendMessage('assistant', `Колонка с датой «${text}» не найдена в открытом журнале. Выберите дату кнопкой выше или напишите «отмена».`);
+            return;
+        }
+
+        // Проверяем команду выставления оценок ("поставь Иванову 5", "выстави всем 4")
+        if (rawContext?.students?.length > 0) {
+            const gradeCmd = bridge.parseGradeCommand(text, rawContext);
+            if (gradeCmd) {
+                appendMessage('user', text);
+                if (gradeCmd.entries.length === 0) {
+                    appendMessage('assistant', 'Не удалось найти указанного студента в открытом журнале. Уточните фамилию или откройте нужный журнал.');
+                    return;
+                }
+                if (gradeCmd.dateQuery) {
+                    const cols = bridge.matchLessonColumnsByDate(rawContext, gradeCmd.dateQuery);
+                    if (cols.length === 1) {
+                        showGradeConfirmation(gradeCmd.entries, cols[0]);
+                        return;
+                    }
+                }
+                askDateForGrades(gradeCmd);
+                return;
+            }
         }
 
         // Проверяем, спрашивает ли пользователь про ДРУГУЮ (неоткрытую) группу
