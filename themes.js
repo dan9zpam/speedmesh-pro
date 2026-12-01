@@ -102,22 +102,45 @@
             --LM-layer-1-alt: ${p.elevated};
             --LM-layer-2: ${p.elevated};
             --LM-layer-2-alt: ${p.hover};
+            --LM-layer-neutral-soft: ${p.elevated};
+            --LM-layer-neutral-subtle: ${p.surface};
+            --LM-layer-accent-solid: ${p.hoverStrong};
+            --LM-layer-accent-soft: ${p.elevated};
+            --LM-layer-accent-subtle: ${p.surface};
             --LM-layer-on-solid: ${p.surface};
             --LM-interactive-layer-2-hover: ${p.hover};
             --LM-interactive-layer-2-pressed: ${p.hoverStrong};
+            --LM-interactive-layer-neutral-soft-hover: ${p.hover};
+            --LM-interactive-layer-neutral-soft-pressed: ${p.hoverStrong};
+            --LM-interactive-layer-neutral-subtle-hover: ${p.hover};
+            --LM-interactive-layer-neutral-subtle-pressed: ${p.hoverStrong};
+            --LM-interactive-layer-accent-solid-hover: ${p.accent};
+            --LM-interactive-layer-accent-solid-pressed: ${p.primaryBg};
+            --LM-interactive-layer-accent-soft-hover: ${p.hover};
+            --LM-interactive-layer-accent-soft-pressed: ${p.hoverStrong};
+            --LM-interactive-layer-accent-subtle-hover: ${p.hover};
+            --LM-interactive-layer-accent-subtle-pressed: ${p.hoverStrong};
             --LM-content-primary: ${p.text};
             --LM-content-secondary: ${p.muted};
             --LM-content-tertiary: ${p.mutedDark};
             --LM-content-accent: ${p.accent};
+            --LM-content-accent-on-soft: ${p.accentHover};
             --LM-content-on-layer-on-solid-primary: ${p.text};
             --LM-content-on-layer-on-solid-secondary: ${p.muted};
+            --LM-icon-accent-solid: ${p.accent};
             --LM-border-on-layer-1: ${p.border};
             --LM-border-on-layer-2: ${p.border};
             --LM-border-control: ${p.border};
+            --LM-border-neutral-soft: ${p.border};
+            --LM-border-accent-solid: ${p.accent};
+            --LM-border-accent-soft: ${p.border};
             --LM-gheader-b2c-bg: ${p.canvas};
             --LM-gheader-b2c-content-primary: ${p.text};
             --LM-gheader-b2c-content-secondary: ${p.muted};
+            --LM-gheader-b2b-bg-color: ${p.canvas};
+            --LM-gheader-b2b-bg-dark: ${p.surface};
             --LM-btn-on-sol-bg: ${p.hover};
+            --LM-btn-on-sol-accent-cont: ${p.accent};
             --LM-switcher-selected-item-bg: ${p.hover};
         }
 
@@ -172,6 +195,28 @@
         [data-mesh-dark-text="muted"][data-mesh-dark-text="muted"][data-mesh-dark-text="muted"] { color: ${p.muted} !important; }
         [data-mesh-dark-text="accent"][data-mesh-dark-text="accent"][data-mesh-dark-text="accent"] { color: ${p.accent} !important; }
         [data-mesh-dark-border="1"][data-mesh-dark-border="1"][data-mesh-dark-border="1"] { border-color: ${p.border} !important; }
+        [data-mesh-dark-border="accent"][data-mesh-dark-border="accent"][data-mesh-dark-border="accent"] { border-color: ${p.accent} !important; }
+        aside a, nav a {
+            color: ${p.text} !important;
+        }
+        aside a:hover, nav a:hover {
+            color: #ffffff !important;
+            background-color: ${p.hover} !important;
+        }
+        aside a[aria-current="page"], nav a[aria-current="page"],
+        aside li[class*="active"] > a, nav li[class*="active"] > a,
+        aside [class*="active"][class*="item"], nav [class*="active"][class*="item"] {
+            background-color: ${p.hoverStrong} !important;
+            color: #ffffff !important;
+            border-color: ${p.accent} !important;
+        }
+        aside svg, nav svg {
+            color: ${p.muted} !important;
+        }
+        aside a[aria-current="page"] svg, nav a[aria-current="page"] svg,
+        [data-mesh-dark-text="accent"] svg {
+            color: ${p.accent} !important;
+        }
 
         /* 3. Заблокированные клетки журнала (ATTENDANCE, readonly и др.) */
         [data-mesh-dark-locked="1"],
@@ -800,10 +845,14 @@
         if (bg && bg.a > 0.12) {
             const lum = 0.299 * bg.r + 0.587 * bg.g + 0.114 * bg.b;
             const sat = Math.max(bg.r, bg.g, bg.b) - Math.min(bg.r, bg.g, bg.b);
-            if (lum > 175) {
-                // Избавляемся от МЭШ-расцветки: слабонасыщенные синевато-холодные фоны МЭШ
-                // (колонки текущего дня, подложки списков и панелей) делаем нейтральными темными поверхностями
-                const isMeshLightBlue = (bg.b >= bg.r && bg.b >= bg.g && sat <= 32);
+            const isBlueish = (bg.b > bg.r + 12 && bg.b >= bg.g);
+            if (isBlueish && sat > 20) {
+                // Любые фирменные синие/голубые фоны МЭШ (активные пункты меню, подменю, шапки, плашки)
+                const blueTone = lum >= 250 ? 'surface' : (lum >= 238 ? 'canvas' : 'elevated');
+                writes.push({ el, attr: 'data-mesh-dark-bg', val: blueTone });
+            } else if (lum > 175) {
+                // Слабонасыщенные фоны переводим в нейтральные тёмные поверхности, цветные бейджи — в tint
+                const isMeshLightBlue = (bg.b >= bg.r && bg.b >= bg.g && sat <= 45);
                 if (sat > 10 && !isMeshLightBlue) {
                     const tint = toDarkTint(bg.r, bg.g, bg.b);
                     writes.push({ el, cssVar: '--mesh-dark-bg', cssVal: tint, attr: 'data-mesh-dark-bg', val: 'tint' });
@@ -814,9 +863,6 @@
                 } else {
                     writes.push({ el, attr: 'data-mesh-dark-bg', val: 'elevated' });
                 }
-            } else if (bg.b > bg.r && bg.b >= bg.g && sat > 40 && lum <= 175) {
-                // Насыщенные МЭШ-синие кнопки/панели/шапки, не покрытые базовым CSS
-                writes.push({ el, attr: 'data-mesh-dark-bg', val: 'elevated' });
             }
         } else if (cs.backgroundImage && cs.backgroundImage.includes('gradient(')) {
             const stops = cs.backgroundImage.match(/rgba?\(\d+,\s*\d+,\s*\d+(?:,\s*[\d.]+)?\)/g);
@@ -857,7 +903,7 @@
             if (bc) {
                 const lum = 0.299 * bc.r + 0.587 * bc.g + 0.114 * bc.b;
                 const sat = Math.max(bc.r, bc.g, bc.b) - Math.min(bc.r, bc.g, bc.b);
-                if ((lum > 175 && sat < 40) || (bc.b > bc.r && bc.b >= bc.g && sat > 35)) {
+                if ((lum > 175 && sat < 40) || (bc.b > bc.r && bc.b >= bc.g && sat > 25)) {
                     writes.push({ el, attr: 'data-mesh-dark-border', val: '1' });
                 }
             }
