@@ -320,8 +320,13 @@
                     finalPrompt = `ФАКТЫ:\n${resolved.contextText}\n\nВОПРОС ПРЕПОДАВАТЕЛЯ: ${question}\nОтветь кратко, без смайликов и строго по фактам группы ${resolved.requestedGroup}.`;
                 } else if (bridge) {
                     const intent = bridge.detectIntent(question);
-                    finalPrompt = ['table', 'summary', 'risks', 'homework', 'parent', 'dynamics'].includes(intent)
-                        ? bridge.buildPresetPrompt(intent, activeData, { compact: true, curatorGroups })
+                    const mentioned = typeof bridge.findMentionedStudents === 'function' ? bridge.findMentionedStudents(question, activeData) : [];
+                    const focusedStudent = mentioned[0]?.name || '';
+                    const debtorsRegistry = intent === 'memo' && typeof bridge.buildDebtorsRegistry === 'function'
+                        ? bridge.buildDebtorsRegistry(localStore.meshMentorLastSummary || null)
+                        : null;
+                    finalPrompt = ['table', 'summary', 'risks', 'homework', 'parent', 'dynamics', 'characteristic', 'memo'].includes(intent)
+                        ? bridge.buildPresetPrompt(intent, activeData, { compact: true, curatorGroups, studentName: focusedStudent, debtorsRegistry })
                         : bridge.buildFreeQuestionPrompt(question, activeData, { curatorGroups });
                 } else {
                     finalPrompt = question;

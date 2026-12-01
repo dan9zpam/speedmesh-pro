@@ -196,6 +196,37 @@
         }
         .tool-btn:hover { border-color: var(--accent); }
         .tool-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+        .tool-btn.active { border-color: var(--accent); color: var(--accent); }
+        #char-box {
+            display: none;
+            background: var(--elevated);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 8px;
+            flex-direction: column;
+            gap: 6px;
+        }
+        #char-box.open { display: flex; }
+        .char-tags {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 4px;
+        }
+        .char-tag {
+            background: var(--bg);
+            color: var(--muted);
+            border: 1px solid var(--border);
+            border-radius: 999px;
+            padding: 3px 8px;
+            font-size: 11px;
+            cursor: pointer;
+        }
+        .char-tag:hover { border-color: var(--accent); color: var(--text); }
+        .char-tag.selected {
+            background: var(--accent-bg);
+            border-color: var(--accent);
+            color: #fff;
+        }
         .auto-scan-label {
             display: inline-flex;
             align-items: center;
@@ -476,6 +507,27 @@
             <button class="tool-btn" id="batch-parents-btn" type="button">Пакет родителям</button>
             <button class="tool-btn" id="max-summary-btn" type="button">Сводка в MAX</button>
             <button class="tool-btn" id="debtors-btn" type="button">Должники группы</button>
+            <button class="tool-btn" id="char-toggle-btn" type="button">Характеристика</button>
+            <button class="tool-btn" id="memo-btn" type="button">Служебная записка</button>
+        </div>
+        <div id="char-box">
+            <select id="char-purpose" class="student-select" title="Назначение характеристики">
+                <option value="Для администрации / СП">Назначение: администрация / СП</option>
+                <option value="Для практики">Назначение: производственная практика</option>
+                <option value="Для стипендии / поощрения">Назначение: стипендия / поощрение</option>
+                <option value="Для военкомата">Назначение: военкомат</option>
+            </select>
+            <div class="char-tags" id="char-tags">
+                <button type="button" class="char-tag" data-tag="Активный">Активный</button>
+                <button type="button" class="char-tag" data-tag="Спокойный">Спокойный</button>
+                <button type="button" class="char-tag" data-tag="Староста">Староста</button>
+                <button type="button" class="char-tag" data-tag="Участвует в мероприятиях">Участвует в мероприятиях</button>
+                <button type="button" class="char-tag" data-tag="Неконфликтный">Неконфликтный</button>
+                <button type="button" class="char-tag" data-tag="Опаздывает / пропуски">Опаздывает / пропуски</button>
+                <button type="button" class="char-tag" data-tag="Слабая мотивация">Слабая мотивация</button>
+                <button type="button" class="char-tag" data-tag="Связь с родителями">Связь с родителями</button>
+            </div>
+            <button type="button" id="char-generate-btn" class="primary-btn">Сформировать характеристику</button>
         </div>
     </div>
 

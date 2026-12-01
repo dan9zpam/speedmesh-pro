@@ -532,3 +532,71 @@ test('parseGradeCommand, matchLessonColumnsByDate and renderMarkdownInto work sa
     assert.equal(out.querySelectorAll('script').length, 0);
     dom.window.close();
 });
+
+test('characteristic and memo prompts use real journal stats and generic placeholders without personal data', () => {
+    assert.equal(bridge.detectIntent('Сделай характеристику на Иванова'), 'characteristic');
+    assert.equal(bridge.detectIntent('Напиши служебную записку по должникам'), 'memo');
+    assert.equal(bridge.detectIntent('Нужна докладная заведующему'), 'memo');
+
+    const journal = {
+        title: 'ОП.05 Веб-разработка / ИС-21',
+        url: 'https://school.mos.ru/spo/teacher/journal/42',
+        students: [
+            { name: 'Иванов Иван', avg: '4,67', marks: [5, 5, 4], absences: 0, excused: 2 },
+            { name: 'Петров Пётр', avg: '2,33', marks: [2, 3, 2], absences: 6, excused: 1 }
+        ]
+    };
+
+    const charPrompt = bridge.buildCharacteristicPrompt(journal, 'Иванов Иван', {
+        tags: ['Активный', 'Староста', 'Участвует в мероприятиях'],
+        purpose: 'Для практики',
+        curatorGroups: ['ИС-21']
+    });
+    assert.match(charPrompt, /ХАРАКТЕРИСТИКА/);
+    assert.match(charPrompt, /Иванов Иван/);
+    assert.match(charPrompt, /4,67/);
+    assert.match(charPrompt, /Активный, Староста, Участвует в мероприятиях/);
+    assert.match(charPrompt, /Для практики/);
+    assert.match(charPrompt, /\[Наименование образовательной организации\]/);
+    assert.match(charPrompt, /\[И\.О\. Фамилия\]/);
+
+    const genericCharPrompt = bridge.buildCharacteristicPrompt(journal, '', {
+        tags: ['Спокойный'],
+        purpose: 'Для военкомата'
+    });
+    assert.match(genericCharPrompt, /\[ФИО\]/);
+    assert.match(genericCharPrompt, /Для военкомата/);
+
+    const debtorsRegistry = bridge.buildDebtorsRegistry({
+        courseName: 'ИС-21',
+        date: '01.12.2026',
+        subjects: ['ОП.05', 'МДК.01.01'],
+        students: [
+            { name: 'Петров Пётр', overallAvg: 2.41, subjects: { 'ОП.05': 2.33, 'МДК.01.01': 2.50 } }
+        ]
+    });
+    const groupMemoPrompt = bridge.buildMemoPrompt(journal, {
+        debtorsRegistry,
+        curatorGroups: ['ИС-21']
+    });
+    assert.match(groupMemoPrompt, /СЛУЖЕБНАЯ ЗАПИСКА/);
+    assert.match(groupMemoPrompt, /Заведующему отделением \[И\.О\. Фамилия\]/);
+    assert.match(groupMemoPrompt, /Довожу до Вашего сведения/);
+    assert.match(groupMemoPrompt, /Петров Пётр/);
+    assert.match(groupMemoPrompt, /МДК\.01\.01/);
+
+    const studentMemoPrompt = bridge.buildMemoPrompt(journal, {
+        studentName: 'Петров Пётр',
+        curatorGroups: ['ИС-21']
+    });
+    assert.match(studentMemoPrompt, /по студенту Петров Пётр/);
+    assert.match(studentMemoPrompt, /2,33/);
+
+    const html = fs.readFileSync(path.join(__dirname, '..', 'sidepanel.html'), 'utf8');
+    assert.match(html, /id="char-toggle-btn"/);
+    assert.match(html, /id="char-box"/);
+    assert.match(html, /id="char-purpose"/);
+    assert.match(html, /class="char-tag"/);
+    assert.match(html, /id="char-generate-btn"/);
+    assert.match(html, /id="memo-btn"/);
+});

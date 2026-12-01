@@ -47,6 +47,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const batchParentsBtn = document.getElementById('batch-parents-btn');
     const maxSummaryBtn = document.getElementById('max-summary-btn');
     const debtorsBtn = document.getElementById('debtors-btn');
+    const charToggleBtn = document.getElementById('char-toggle-btn');
+    const charBox = document.getElementById('char-box');
+    const charPurpose = document.getElementById('char-purpose');
+    const charTagBtns = Array.from(document.querySelectorAll('.char-tag'));
+    const charGenerateBtn = document.getElementById('char-generate-btn');
+    const memoBtn = document.getElementById('memo-btn');
     const presetButtons = Array.from(document.querySelectorAll('.preset-btn[data-preset]'));
     const messagesEl = document.getElementById('messages');
     const promptInput = document.getElementById('prompt-input');
@@ -228,6 +234,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (batchParentsBtn) batchParentsBtn.disabled = next;
         if (maxSummaryBtn) maxSummaryBtn.disabled = next;
         if (debtorsBtn) debtorsBtn.disabled = next;
+        if (charGenerateBtn) charGenerateBtn.disabled = next;
+        if (memoBtn) memoBtn.disabled = next;
         presetButtons.forEach(b => { b.disabled = next; });
     }
 
@@ -721,6 +729,53 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    if (charToggleBtn && charBox) {
+        charToggleBtn.addEventListener('click', () => {
+            const isOpen = charBox.classList.toggle('open');
+            charToggleBtn.classList.toggle('active', isOpen);
+        });
+    }
+
+    charTagBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+            btn.classList.toggle('selected');
+        });
+    });
+
+    if (charGenerateBtn) {
+        charGenerateBtn.addEventListener('click', () => {
+            const selectedStudent = studentSelect.value;
+            const tags = charTagBtns.filter(b => b.classList.contains('selected')).map(b => b.dataset.tag).filter(Boolean);
+            const purpose = charPurpose?.value || 'Для администрации / СП';
+            const label = selectedStudent
+                ? `Характеристика: ${selectedStudent}`
+                : `Характеристика (${purpose})`;
+            runPrompt(label, (data, dynamics) => bridge.buildCharacteristicPrompt(data, selectedStudent, {
+                tags,
+                purpose,
+                dynamics,
+                curatorGroups
+            }));
+        });
+    }
+
+    if (memoBtn) {
+        memoBtn.addEventListener('click', async () => {
+            const selectedStudent = studentSelect.value;
+            const stored = await chrome.storage.local.get(['meshMentorLastSummary']);
+            const debtorsRegistry = bridge.buildDebtorsRegistry(stored?.meshMentorLastSummary || null);
+            const label = selectedStudent
+                ? `Служебная записка: ${selectedStudent}`
+                : 'Служебная записка по неуспевающим';
+            runPrompt(label, (data, dynamics) => bridge.buildMemoPrompt(data, {
+                studentName: selectedStudent,
+                dynamics,
+                debtorsRegistry,
+                curatorGroups
+            }));
+        });
+    }
+
     async function ensureNanoSession(onProgress) {
         if (nanoSession && typeof nanoSession.inputUsage === 'number' && typeof nanoSession.inputQuota === 'number') {
             if (nanoSession.inputQuota > 0 && (nanoSession.inputUsage / nanoSession.inputQuota) > 0.75) {
@@ -824,6 +879,28 @@ document.addEventListener('DOMContentLoaded', () => {
                     setTimeout(() => { fillBtn.textContent = 'Вставить в поле ДЗ в МЭШ'; }, 2500);
                 };
                 bar.appendChild(fillBtn);
+                placeholder.parentElement.appendChild(bar);
+            }
+            if (reply && /(?:характеристик|служебн|служебк|докладн)/i.test(userLabel)) {
+                const bar = document.createElement('div');
+                bar.className = 'action-bar';
+                const dlBtn = document.createElement('button');
+                dlBtn.className = 'tool-btn';
+                dlBtn.textContent = 'Скачать .txt';
+                dlBtn.onclick = () => {
+                    const isMemo = /(?:служебн|служебк|докладн)/i.test(userLabel);
+                    const fileName = isMemo ? 'служебная_записка.txt' : 'характеристика.txt';
+                    const blob = new Blob([reply], { type: 'text/plain;charset=utf-8' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = fileName;
+                    document.body.appendChild(a);
+                    a.click();
+                    a.remove();
+                    setTimeout(() => URL.revokeObjectURL(url), 1000);
+                };
+                bar.appendChild(dlBtn);
                 placeholder.parentElement.appendChild(bar);
             }
         } catch (err) {
@@ -1061,12 +1138,16 @@ document.addEventListener('DOMContentLoaded', () => {
             await renderChartCard(focusedStudent);
             return;
         }
-        if (intent === 'table' || intent === 'parent' || intent === 'dynamics' || intent === 'summary' || intent === 'risks' || intent === 'homework') {
+        if (intent === 'table' || intent === 'parent' || intent === 'dynamics' || intent === 'summary' || intent === 'risks' || intent === 'homework' || intent === 'characteristic' || intent === 'memo') {
+            const debtorsRegistry = intent === 'memo'
+                ? bridge.buildDebtorsRegistry(localStore?.meshMentorLastSummary || null)
+                : null;
             runPrompt(text, (data, dynamics) => bridge.buildPresetPrompt(intent, data, {
                 compact: true,
                 dynamics,
                 studentName: focusedStudent,
-                curatorGroups
+                curatorGroups,
+                debtorsRegistry
             }));
             return;
         }

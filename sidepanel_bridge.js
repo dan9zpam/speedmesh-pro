@@ -960,8 +960,101 @@
         return { ok: true };
     }
 
+    function buildCharacteristicPrompt(data, studentName, { tags = [], purpose = 'Для администрации / СП', dynamics = null, curatorGroups = [] } = {}) {
+        const todayRu = new Date().toLocaleDateString('ru-RU');
+        const students = Array.isArray(data?.students) ? data.students : [];
+        const target = studentName
+            ? students.find(s => cleanName(s.name) === cleanName(studentName))
+            : null;
+        const groupName = normalizeCuratorGroups(curatorGroups)[0]
+            || extractGroupMentions(`${data?.title || ''} ${data?.url || ''}`)[0]?.raw
+            || '[Группа]';
+        const tagsStr = Array.isArray(tags) && tags.length > 0 ? tags.join(', ') : 'нейтральный профиль (без доп. тегов)';
+
+        if (!target) {
+            return `ФАКТЫ:\nЖурнал: ${data?.title || 'МЭШ'}\nГруппа: ${groupName}\nНазначение: ${purpose}\nОтмеченные качества: ${tagsStr}\n\nЗАДАЧА: составь универсальный деловой шаблон характеристики на обучающегося СПО (для ${purpose}) с плейсхолдерами [ФИО], [дата рождения], [Наименование колледжа], [специальность], [И.О. Фамилия преподавателя] и датой ${todayRu} г.`;
+        }
+
+        const avg = parseAvg(target);
+        const level = avg === null ? 'недостаточно оценок для оценки уровня'
+            : avg >= 4.5 ? 'высокий'
+            : avg >= 3.5 ? 'хороший'
+            : avg >= 3.0 ? 'удовлетворительный'
+            : 'низкий';
+        const card = formatStudentCard(target);
+        const dyn = dynamics ? formatDynamicsForNano(dynamics, target.name) : '';
+
+        return [
+            'ФАКТЫ:',
+            `Дисциплина/журнал: ${data?.title || 'МЭШ'}`,
+            `Группа: ${groupName}`,
+            `Назначение характеристики: ${purpose}`,
+            `Отмеченные теги поведения: ${tagsStr}`,
+            `Уровень успеваемости: ${level}`,
+            card,
+            dyn,
+            '',
+            'ЗАДАЧА: составь официальную деловую характеристику на обучающегося СПО строго по структуре (без выдуманных личных данных, для неизвестных реквизитов оставляй квадратные скобки):',
+            '1. Заголовок: **ХАРАКТЕРИСТИКА**',
+            `   на обучающегося группы ${groupName} **${target.name}**, [дата рождения] г.р., проживающего по адресу: [адрес].`,
+            '2. Сведения об обучении: обучается в [Наименование образовательной организации] с [дата зачисления] по специальности [код и наименование специальности], очная форма обучения.',
+            '3. Учебная деятельность и посещаемость: опиши реальный уровень успеваемости, средний балл и пропуски «н» из ФАКТОВ (пропуски по болезни «б» не называй прогулами).',
+            '4. Социальная активность и поведение в колледже: органично раскрой отмеченные теги поведения в официальном педагогическом стиле.',
+            '5. Взаимодействие с куратором и законными представителями: 1–2 предложения о поддержании связи с родителями / соблюдении правил внутреннего распорядка.',
+            `6. Подпись: Куратор группы ${groupName} / Преподаватель _______________ [И.О. Фамилия], дата: ${todayRu} г.`
+        ].filter(Boolean).join('\n');
+    }
+
+    function buildMemoPrompt(data, { studentName = '', dynamics = null, debtorsRegistry = null, curatorGroups = [] } = {}) {
+        const todayRu = new Date().toLocaleDateString('ru-RU');
+        const groupName = normalizeCuratorGroups(curatorGroups)[0]
+            || extractGroupMentions(`${data?.title || ''} ${data?.url || ''}`)[0]?.raw
+            || debtorsRegistry?.courseName
+            || '[Группа]';
+        const students = Array.isArray(data?.students) ? data.students : [];
+        const target = studentName
+            ? students.find(s => cleanName(s.name) === cleanName(studentName))
+            : null;
+
+        let factsBlock = '';
+        if (target) {
+            factsBlock = [
+                `Дисциплина/журнал: ${data?.title || 'МЭШ'}`,
+                `Группа: ${groupName}`,
+                formatStudentCard(target),
+                dynamics ? formatDynamicsForNano(dynamics, target.name) : ''
+            ].filter(Boolean).join('\n');
+        } else {
+            const parts = [formatCompactForNano(data, { curatorGroups })];
+            if (dynamics) parts.push(formatDynamicsForNano(dynamics));
+            if (debtorsRegistry?.hasData) parts.push(formatDebtorsReport(debtorsRegistry));
+            factsBlock = parts.join('\n\n');
+        }
+
+        const subjectLine = target
+            ? `по студенту ${target.name} (группа ${groupName})`
+            : `по неуспевающим и пропускающим студентам группы ${groupName}`;
+
+        return [
+            'ФАКТЫ:',
+            factsBlock,
+            '',
+            `ЗАДАЧА: составь официальную служебную записку ${subjectLine} строго по деловому шаблону СПО (без выдуманных фамилий и дат; неизвестные ФИО руководителя/преподавателя оставь в квадратных скобках):`,
+            '1. Шапка:',
+            '   Заведующему отделением [И.О. Фамилия]',
+            '   от преподавателя / куратора [И.О. Фамилия]',
+            '2. Заголовок: **СЛУЖЕБНАЯ ЗАПИСКА**',
+            `3. Основная часть: «Довожу до Вашего сведения, что по состоянию на ${todayRu} г. ...» — чётко перечисли фамилии из зоны риска / с долгами / с прогулами «н» (болезнь «б» не включай в прогулы), укажи дисциплину, средний балл и число оценок строго из ФАКТОВ.`,
+            '4. Принятые меры: 2–3 коротких пункта (информирование обучающегося, уведомление законных представителей, назначение сроков сдачи задолженностей — в нейтральной формулировке с пометкой [при необходимости уточнить]).',
+            '5. Просьба / предложение: прошу оказать содействие и рассмотреть ситуацию на комиссии / с участием законных представителей.',
+            `6. Дата и подпись: ${todayRu} г.   _______________ [И.О. Фамилия]`
+        ].join('\n');
+    }
+
     function detectIntent(text) {
         const q = String(text || '').toLowerCase();
+        if (/(характеристик)/i.test(q)) return 'characteristic';
+        if (/(служебк|служебн|докладн)/i.test(q)) return 'memo';
         if (/(таблиц)/i.test(q)) return 'table';
         if (/(график|диаграмм|визуализ|чарт)/i.test(q)) return 'chart';
         if (/(родител|уведомлен|маме|папе)/i.test(q)) return 'parent';
@@ -972,7 +1065,7 @@
         return 'free';
     }
 
-    function buildPresetPrompt(presetId, data, { compact = true, dynamics = null, studentName = '', curatorGroups = [] } = {}) {
+    function buildPresetPrompt(presetId, data, { compact = true, dynamics = null, studentName = '', curatorGroups = [], debtorsRegistry = null } = {}) {
         const ctx = compact ? formatCompactForNano(data, { curatorGroups }) : formatContextForPrompt(data);
         const dynBlock = dynamics ? `\n${formatDynamicsForNano(dynamics, studentName)}` : '';
         switch (presetId) {
@@ -995,6 +1088,10 @@
                 return buildParentNoticePrompt(data, studentName, dynamics);
             case 'dynamics':
                 return buildDynamicsPrompt(data, dynamics, studentName);
+            case 'characteristic':
+                return buildCharacteristicPrompt(data, studentName, { dynamics, curatorGroups });
+            case 'memo':
+                return buildMemoPrompt(data, { studentName, dynamics, debtorsRegistry, curatorGroups });
             default:
                 return `ФАКТЫ:\n${ctx}${dynBlock}`;
         }
@@ -1790,6 +1887,8 @@
         formatDynamicsForNano,
         buildParentNoticePrompt,
         buildDynamicsPrompt,
+        buildCharacteristicPrompt,
+        buildMemoPrompt,
         buildSummaryMarkdownTable,
         parseInlineMarkdown,
         parseMarkdownBlocks,
