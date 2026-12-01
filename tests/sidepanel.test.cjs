@@ -230,3 +230,83 @@ test('full-page extraction on non-journal MESH pages and curator groups (0, 1, m
         dom.window.close();
     }
 });
+
+test('grade simulator, journal audit, batch parent notices, MAX absence summary and debtors registry', () => {
+    // 1. Симулятор оценок с весами
+    const student = { name: 'Бирюков Александр', avg: '4,25', marks: [4, 4, 5, 4], absences: 1, excused: 0 };
+    const sim = bridge.simulateStudentGrade(
+        student,
+        [{ grade: 5, weight: 3 }],
+        [{ grade: 4, weight: 1 }, { grade: 4, weight: 1 }, { grade: 5, weight: 1 }, { grade: 4, weight: 1 }]
+    );
+    assert.equal(sim.currentAvg, 4.25);
+    assert.equal(sim.nextAvg, 4.57);
+    assert.equal(sim.reachesFive, true);
+    assert.equal(sim.projectedMark, '5');
+
+    // 2. Аудит журнала
+    const journalData = {
+        title: 'ДУП.02 / РУ1111-26',
+        lessonColumns: [
+            { label: '17 ЦДЗ', isTopicAvg: false, isSummary: false, marksCount: 2, topicAvgFilled: false, missingHomework: false },
+            { label: '19 ПР', isTopicAvg: false, isSummary: false, marksCount: 0, topicAvgFilled: false, missingHomework: false },
+            { label: 'по теме ср. балл', isTopicAvg: true, isSummary: false, marksCount: 0, topicAvgFilled: false, missingHomework: false }
+        ],
+        students: [
+            { name: 'Анискин Никита', avg: '4,80', marks: [5, 5, 5, 4], absences: 0, excused: 0 },
+            { name: 'Коломиец Тимофей', avg: '2,60', marks: [2, 3], absences: 5, excused: 0 },
+            { name: 'Лебедев Сергей', avg: null, marks: [], absences: 4, excused: 1 }
+        ],
+        todayAbsences: [
+            { name: 'Коломиец Тимофей', type: 'н' },
+            { name: 'Лебедев Сергей', type: 'б' }
+        ]
+    };
+    const audit = bridge.auditJournal(journalData);
+    assert.equal(audit.ready, false);
+    assert.deepEqual(audit.emptyLessons, ['19 ПР']);
+    assert.deepEqual(audit.emptyTopicAvgs, ['по теме ср. балл']);
+    assert.deepEqual(audit.zeroMarks, ['Лебедев Сергей']);
+    assert.equal(audit.underAttested.length, 1);
+    assert.equal(audit.lowAvg.length, 1);
+    assert.ok(bridge.formatAuditReport(audit).includes('Уроки без единой оценки (1): 19 ПР'));
+
+    // 3. Пакетные уведомления родителям
+    const notices = bridge.buildBatchParentNotices(journalData);
+    assert.equal(notices.length, 2);
+    assert.ok(notices[0].text.includes('ДУП.02 / РУ1111-26'));
+
+    // 4. Сводка пропусков для MAX
+    const maxSummary = bridge.buildMaxAbsenceSummary({
+        dateStr: '01.12.2026',
+        curatorGroups: ['ИСП2311'],
+        monitorState: {
+            day: '2026-12-01',
+            entries: [{ name: 'Иванов Иван', subject: 'ОП.09' }]
+        },
+        journalData
+    });
+    assert.equal(maxSummary.unexcusedCount, 2);
+    assert.equal(maxSummary.excusedCount, 1);
+    assert.ok(maxSummary.text.includes('ИСП2311'));
+    assert.ok(maxSummary.text.includes('Иванов Иван (ОП.09)'));
+    assert.ok(maxSummary.text.includes('Коломиец Тимофей'));
+    assert.ok(maxSummary.text.includes('По болезни (б — 1): Лебедев Сергей'));
+
+    // 5. Реестр должников кураторской группы
+    const registry = bridge.buildDebtorsRegistry({
+        courseName: 'ИСП2311',
+        date: '01.12.2026',
+        subjects: ['ОП.09', 'ДУП.02', 'МДК.01'],
+        students: [
+            { name: 'Анискин Никита', overallAvg: 4.8, subjects: { 'ОП.09': 5, 'ДУП.02': 4.8, 'МДК.01': 4.6 } },
+            { name: 'Коломиец Тимофей', overallAvg: 2.5, subjects: { 'ОП.09': 2.4, 'ДУП.02': 2.6, 'МДК.01': 3.2 } },
+            { name: 'Лебедев Сергей', overallAvg: 2.8, subjects: { 'ОП.09': 2.8, 'ДУП.02': null, 'МДК.01': null } }
+        ]
+    });
+    assert.equal(registry.hasData, true);
+    assert.equal(registry.debtors.length, 2);
+    assert.equal(registry.debtors[0].name, 'Коломиец Тимофей');
+    assert.equal(registry.debtors[0].failedCount, 2);
+    assert.ok(bridge.formatDebtorsReport(registry).includes('долги (2): ОП.09 (2,40); ДУП.02 (2,60)'));
+});

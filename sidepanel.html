@@ -178,6 +178,83 @@
         .student-select:focus { border-color: var(--accent); }
         .chart-card svg { width: 100%; height: auto; display: block; margin-top: 6px; }
         .chart-note { font-size: 11px; color: var(--muted); margin-top: 6px; line-height: 1.4; }
+        .tools-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 6px;
+        }
+        .tool-btn {
+            background: var(--bg);
+            color: var(--text);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 6px 8px;
+            font-size: 11px;
+            font-weight: 600;
+            cursor: pointer;
+            text-align: center;
+        }
+        .tool-btn:hover { border-color: var(--accent); }
+        .tool-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+        .auto-scan-label {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            font-size: 11px;
+            color: var(--muted);
+            white-space: nowrap;
+            cursor: pointer;
+        }
+        #sim-box {
+            display: none;
+            background: var(--elevated);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 8px;
+            flex-direction: column;
+            gap: 6px;
+        }
+        #sim-box.visible { display: flex; }
+        .sim-controls { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+        .sim-grade-btn {
+            background: var(--bg);
+            color: var(--text);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 4px 8px;
+            font-size: 11px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        .sim-grade-btn:hover { border-color: var(--accent); }
+        .sim-weight-select {
+            background: var(--bg);
+            color: var(--text);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 3px 6px;
+            font-size: 11px;
+        }
+        .sim-result { font-size: 11px; line-height: 1.4; color: var(--text); }
+        .sim-added { font-size: 10px; color: var(--muted); }
+        .batch-item {
+            border-top: 1px solid var(--border);
+            padding-top: 8px;
+            margin-top: 8px;
+        }
+        .batch-head {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 11px;
+            font-weight: 600;
+            margin-bottom: 4px;
+        }
+        .action-bar {
+            display: flex;
+            gap: 8px;
+            margin-top: 8px;
+        }
         #messages {
             flex: 1;
             overflow-y: auto;
@@ -275,6 +352,10 @@
     <div class="panel-section">
         <div class="row">
             <button id="scan-btn" class="primary-btn">Считать вкладку МЭШ</button>
+            <label class="auto-scan-label" title="Автоматически обновлять данные при переключении вкладок МЭШ">
+                <input type="checkbox" id="auto-scan-toggle" checked>
+                Авто-скан
+            </label>
         </div>
         <div id="context-status" class="status-line">Открой журнал МЭШ и нажми «Считать вкладку».</div>
         <div id="quick-stats" class="stats-grid">
@@ -288,6 +369,23 @@
         <select id="student-select" class="student-select" title="Выбор фокуса: вся группа или конкретный студент">
             <option value="">Вся группа</option>
         </select>
+        <div id="sim-box">
+            <div class="sim-controls">
+                <span style="font-size:11px;font-weight:600;">Что если:</span>
+                <button type="button" class="sim-grade-btn" data-grade="5">+5</button>
+                <button type="button" class="sim-grade-btn" data-grade="4">+4</button>
+                <button type="button" class="sim-grade-btn" data-grade="3">+3</button>
+                <button type="button" class="sim-grade-btn" data-grade="2">+2</button>
+                <select id="sim-weight" class="sim-weight-select" title="Вес оценки">
+                    <option value="1">вес ×1</option>
+                    <option value="2">вес ×2</option>
+                    <option value="3">вес ×3</option>
+                </select>
+                <button type="button" id="sim-reset" class="copy-btn" style="margin-left:auto;">Сброс</button>
+            </div>
+            <div id="sim-added" class="sim-added">Добавьте оценки для расчёта.</div>
+            <div id="sim-result" class="sim-result"></div>
+        </div>
         <div class="presets">
             <button class="preset-btn" data-preset="summary">Сводка</button>
             <button class="preset-btn" data-preset="dynamics">Динамика</button>
@@ -295,6 +393,12 @@
             <button class="preset-btn" id="chart-btn" type="button">График</button>
             <button class="preset-btn" data-preset="risks">Риски</button>
             <button class="preset-btn" data-preset="homework">Идеи ДЗ</button>
+        </div>
+        <div class="tools-row">
+            <button class="tool-btn" id="audit-btn" type="button">Аудит журнала</button>
+            <button class="tool-btn" id="batch-parents-btn" type="button">Пакет родителям</button>
+            <button class="tool-btn" id="max-summary-btn" type="button">Сводка в MAX</button>
+            <button class="tool-btn" id="debtors-btn" type="button">Должники группы</button>
         </div>
     </div>
 

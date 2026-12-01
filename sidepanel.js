@@ -5,6 +5,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const bridge = window.MeshChromeBridge;
     const SNAPSHOTS_KEY = 'meshChromeSnapshots';
     const CURATOR_KEY = 'meshChromeCuratorGroups';
+    const AUTOSCAN_KEY = 'meshChromeAutoScan';
 
     const setupBox = document.getElementById('setup-box');
     const toggleSetupBtn = document.getElementById('toggle-setup');
@@ -12,6 +13,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const nanoStatusEl = document.getElementById('nano-status');
 
     const scanBtn = document.getElementById('scan-btn');
+    const autoScanToggle = document.getElementById('auto-scan-toggle');
     const contextStatus = document.getElementById('context-status');
     const quickStatsEl = document.getElementById('quick-stats');
     const stAvg = document.getElementById('st-avg');
@@ -20,7 +22,17 @@ document.addEventListener('DOMContentLoaded', () => {
     const stBorder = document.getElementById('st-border');
     const curatorInput = document.getElementById('curator-input');
     const studentSelect = document.getElementById('student-select');
+    const simBox = document.getElementById('sim-box');
+    const simWeight = document.getElementById('sim-weight');
+    const simAddedEl = document.getElementById('sim-added');
+    const simResultEl = document.getElementById('sim-result');
+    const simResetBtn = document.getElementById('sim-reset');
+    const simGradeBtns = Array.from(document.querySelectorAll('.sim-grade-btn'));
     const chartBtn = document.getElementById('chart-btn');
+    const auditBtn = document.getElementById('audit-btn');
+    const batchParentsBtn = document.getElementById('batch-parents-btn');
+    const maxSummaryBtn = document.getElementById('max-summary-btn');
+    const debtorsBtn = document.getElementById('debtors-btn');
     const presetButtons = Array.from(document.querySelectorAll('.preset-btn[data-preset]'));
     const messagesEl = document.getElementById('messages');
     const promptInput = document.getElementById('prompt-input');
@@ -29,19 +41,34 @@ document.addEventListener('DOMContentLoaded', () => {
     let rawContext = null;
     let currentDynamics = null;
     let curatorGroups = [];
+    let simMarks = [];
     let isBusy = false;
     let nanoSession = null;
     let chatHistory = [];
+    let autoScanTimer = null;
 
-    // Загружаем сохранённые кураторские группы (и подхватываем группу из монитора пропусков, если задана)
-    chrome.storage.local.get([CURATOR_KEY, 'meshAbsenceMonitor'], (stored) => {
+    // Загружаем сохранённые кураторские группы и настройку авто-скана
+    chrome.storage.local.get([CURATOR_KEY, AUTOSCAN_KEY, 'meshAbsenceMonitor'], (stored) => {
         const saved = Array.isArray(stored?.[CURATOR_KEY]) ? stored[CURATOR_KEY] : [];
         const monitorGroup = stored?.meshAbsenceMonitor?.groupName || '';
         curatorGroups = saved.length > 0
             ? bridge.normalizeCuratorGroups(saved)
             : bridge.mergeCuratorGroups([], [], monitorGroup);
         if (curatorInput) curatorInput.value = curatorGroups.join(', ');
+        if (autoScanToggle && typeof stored?.[AUTOSCAN_KEY] === 'boolean') {
+            autoScanToggle.checked = stored[AUTOSCAN_KEY];
+        }
+        if (!autoScanToggle || autoScanToggle.checked) {
+            scheduleAutoScan(250);
+        }
     });
+
+    if (autoScanToggle) {
+        autoScanToggle.addEventListener('change', async () => {
+            await chrome.storage.local.set({ [AUTOSCAN_KEY]: autoScanToggle.checked });
+            if (autoScanToggle.checked) scheduleAutoScan(200);
+        });
+    }
 
     if (curatorInput) {
         curatorInput.addEventListener('change', async () => {
@@ -165,7 +192,85 @@ document.addEventListener('DOMContentLoaded', () => {
         sendBtn.disabled = next;
         scanBtn.disabled = next;
         chartBtn.disabled = next;
+        if (auditBtn) auditBtn.disabled = next;
+        if (batchParentsBtn) batchParentsBtn.disabled = next;
+        if (maxSummaryBtn) maxSummaryBtn.disabled = next;
+        if (debtorsBtn) debtorsBtn.disabled = next;
         presetButtons.forEach(b => { b.disabled = next; });
+    }
+
+    function updateSimulatorUI() {
+        if (!simBox) return;
+        const name = studentSelect.value;
+        const student = name && rawContext?.students
+            ? rawContext.students.find(s => s.name === name)
+            : null;
+        if (!student) {
+            simBox.classList.remove('visible');
+            return;
+        }
+        simBox.classList.add('visible');
+        const weights = rawContext?.studentWeights?.[student.name] || null;
+        const res = bridge.simulateStudentGrade(student, simMarks, weights);
+        simAddedEl.textContent = simMarks.length > 0
+            ? 'Добавлено: ' + simMarks.map(m => `${m.grade}${m.weight > 1 ? ` (×${m.weight})` : ''}`).join(', ')
+            : 'Добавьте оценки для расчёта.';
+        const curStr = res.currentAvg !== null ? res.currentAvg.toFixed(2).replace('.', ',') : '—';
+        const nextStr = res.nextAvg !== null ? res.nextAvg.toFixed(2).replace('.', ',') : '—';
+        const deltaStr = res.delta !== null && res.delta !== 0
+            ? ` (${res.delta > 0 ? '+' : ''}${res.delta.toFixed(2).replace('.', ',')})`
+            : '';
+        const status = res.reachesFive ? 'порог 4,50 пройден (5)'
+            : res.reachesFour ? 'порог 3,50 пройден (4)'
+            : res.passesAttestation ? 'аттестация пройдена (3)'
+            : 'ниже проходного (2)';
+        simResultEl.textContent = `Балл: ${curStr} -> ${nextStr}${deltaStr} · ${status}`;
+    }
+
+    if (studentSelect) {
+        studentSelect.addEventListener('change', () => {
+            simMarks = [];
+            updateSimulatorUI();
+        });
+    }
+    simGradeBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+            const grade = Number(btn.dataset.grade);
+            const weight = Number(simWeight?.value || 1);
+            simMarks.push({ grade, weight });
+            updateSimulatorUI();
+        });
+    });
+    if (simResetBtn) {
+        simResetBtn.addEventListener('click', () => {
+            simMarks = [];
+            updateSimulatorUI();
+        });
+    }
+
+    function scheduleAutoScan(delayMs = 600) {
+        if (autoScanToggle && !autoScanToggle.checked) return;
+        if (autoScanTimer) clearTimeout(autoScanTimer);
+        autoScanTimer = setTimeout(async () => {
+            if (isBusy) return;
+            try {
+                const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+                if (tab?.url && (tab.url.includes('school.mos.ru') || tab.url.includes('dnevnik.mos.ru'))) {
+                    await scanActiveTab();
+                }
+            } catch {}
+        }, delayMs);
+    }
+
+    if (chrome.tabs?.onActivated) {
+        chrome.tabs.onActivated.addListener(() => scheduleAutoScan(500));
+    }
+    if (chrome.tabs?.onUpdated) {
+        chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+            if (changeInfo.status === 'complete' && tab?.active) {
+                scheduleAutoScan(700);
+            }
+        });
     }
 
     function populateStudentSelect(data) {
@@ -239,6 +344,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             const count = rawContext.students?.length || 0;
             const topicsCount = rawContext.topics?.length || 0;
+            simMarks = [];
             if (count > 0) {
                 currentDynamics = await updateSnapshotsAndDynamics(rawContext);
                 populateStudentSelect(rawContext);
@@ -246,11 +352,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 const snaps = currentDynamics?.snapshotsCount || 1;
                 contextStatus.textContent = `${rawContext.title} · Студентов: ${count} · Тем: ${topicsCount} · Снимков: ${snaps}`;
                 renderQuickStats(rawContext, currentDynamics);
+                updateSimulatorUI();
             } else {
                 currentDynamics = null;
                 populateStudentSelect({ students: [] });
                 studentSelect.style.display = 'none';
                 quickStatsEl.classList.remove('visible');
+                updateSimulatorUI();
                 const typeNames = {
                     schedule: 'расписание',
                     homework: 'домашние задания',
@@ -411,6 +519,134 @@ document.addEventListener('DOMContentLoaded', () => {
     chartBtn.addEventListener('click', () => {
         renderChartCard(studentSelect.value);
     });
+
+    if (auditBtn) {
+        auditBtn.addEventListener('click', async () => {
+            if (!rawContext) await scanActiveTab();
+            if (!rawContext || !rawContext.students?.length) {
+                appendMessage('assistant', 'Аудит доступен на вкладке с открытым журналом МЭШ.');
+                return;
+            }
+            const audit = bridge.auditJournal(rawContext);
+            appendMessage('assistant', bridge.formatAuditReport(audit));
+        });
+    }
+
+    if (batchParentsBtn) {
+        batchParentsBtn.addEventListener('click', async () => {
+            if (!rawContext) await scanActiveTab();
+            if (!rawContext || !rawContext.students?.length) {
+                appendMessage('assistant', 'Пакетные уведомления формируются по открытому журналу МЭШ.');
+                return;
+            }
+            const notices = bridge.buildBatchParentNotices(rawContext, currentDynamics);
+            if (notices.length === 0) {
+                appendMessage('assistant', 'Студентов в зоне риска и с частыми прогулами не найдено.');
+                return;
+            }
+            const box = document.createElement('div');
+            box.className = 'msg';
+            const meta = document.createElement('div');
+            meta.className = 'msg-meta';
+            const title = document.createElement('span');
+            title.textContent = `Пакет уведомлений родителям (${notices.length})`;
+            meta.appendChild(title);
+            const copyAllBtn = document.createElement('button');
+            copyAllBtn.className = 'copy-btn';
+            copyAllBtn.textContent = 'Копировать все';
+            copyAllBtn.addEventListener('click', () => {
+                const full = notices.map(n => `--- ${n.name} (${n.reason}) ---\n${n.text}`).join('\n\n');
+                navigator.clipboard.writeText(full).then(() => {
+                    copyAllBtn.textContent = 'Скопировано';
+                    setTimeout(() => { copyAllBtn.textContent = 'Копировать все'; }, 1500);
+                });
+            });
+            meta.appendChild(copyAllBtn);
+            box.appendChild(meta);
+
+            for (const n of notices) {
+                const item = document.createElement('div');
+                item.className = 'batch-item';
+                const head = document.createElement('div');
+                head.className = 'batch-head';
+                const nameSpan = document.createElement('span');
+                nameSpan.textContent = `${n.name} (${n.reason})`;
+                head.appendChild(nameSpan);
+                const cp = document.createElement('button');
+                cp.className = 'copy-btn';
+                cp.textContent = 'Копировать';
+                cp.addEventListener('click', () => {
+                    navigator.clipboard.writeText(n.text).then(() => {
+                        cp.textContent = 'Скопировано';
+                        setTimeout(() => { cp.textContent = 'Копировать'; }, 1200);
+                    });
+                });
+                head.appendChild(cp);
+                const textDiv = document.createElement('div');
+                textDiv.textContent = n.text;
+                item.appendChild(head);
+                item.appendChild(textDiv);
+                box.appendChild(item);
+            }
+            messagesEl.appendChild(box);
+            messagesEl.scrollTop = messagesEl.scrollHeight;
+        });
+    }
+
+    if (maxSummaryBtn) {
+        maxSummaryBtn.addEventListener('click', async () => {
+            const stored = await chrome.storage.local.get(['meshAbsenceMonitorState']);
+            const monitorState = stored?.meshAbsenceMonitorState || null;
+            const summary = bridge.buildMaxAbsenceSummary({
+                curatorGroups,
+                monitorState,
+                journalData: rawContext
+            });
+
+            const box = document.createElement('div');
+            box.className = 'msg';
+            const meta = document.createElement('div');
+            meta.className = 'msg-meta';
+            const title = document.createElement('span');
+            title.textContent = 'Сводка пропусков для MAX';
+            meta.appendChild(title);
+            box.appendChild(meta);
+
+            const body = document.createElement('div');
+            body.textContent = summary.text;
+            box.appendChild(body);
+
+            const bar = document.createElement('div');
+            bar.className = 'action-bar';
+            const openMaxBtn = document.createElement('button');
+            openMaxBtn.className = 'primary-btn';
+            openMaxBtn.textContent = 'Копировать и открыть MAX';
+            openMaxBtn.addEventListener('click', async () => {
+                try { await navigator.clipboard.writeText(summary.text); } catch {}
+                openMaxBtn.textContent = 'Скопировано, открываю MAX...';
+                const tabs = await chrome.tabs.query({ url: '*://web.max.ru/*' });
+                if (tabs.length > 0 && tabs[0].id) {
+                    await chrome.tabs.update(tabs[0].id, { active: true });
+                } else {
+                    await chrome.tabs.create({ url: 'https://web.max.ru/' });
+                }
+                setTimeout(() => { openMaxBtn.textContent = 'Копировать и открыть MAX'; }, 1500);
+            });
+            bar.appendChild(openMaxBtn);
+            box.appendChild(bar);
+
+            messagesEl.appendChild(box);
+            messagesEl.scrollTop = messagesEl.scrollHeight;
+        });
+    }
+
+    if (debtorsBtn) {
+        debtorsBtn.addEventListener('click', async () => {
+            const stored = await chrome.storage.local.get(['meshMentorLastSummary']);
+            const registry = bridge.buildDebtorsRegistry(stored?.meshMentorLastSummary || null);
+            appendMessage('assistant', bridge.formatDebtorsReport(registry));
+        });
+    }
 
     async function ensureNanoSession(onProgress) {
         if (nanoSession && typeof nanoSession.inputUsage === 'number' && typeof nanoSession.inputQuota === 'number') {

@@ -649,6 +649,17 @@
         });
 
         if (stopIfCancelled()) return;
+        try {
+            chrome.storage?.local?.set({
+                meshMentorLastSummary: {
+                    at: Date.now(),
+                    date: todayRuStr,
+                    courseName,
+                    subjects: subjectsList,
+                    students: processedStudents
+                }
+            });
+        } catch {}
         task?.finish('done', `Студентов: ${processedStudents.length}. Дисциплин: ${subjectsList.length}. Без оценок: ${emptyJournals.length}.`);
         task?.action('Открыть ведомость', () => renderSummaryModalUI(courseName, yearStart, yearEnd, subjectsList, processedStudents, todayRuStr, todayStr, emptyJournals));
         // 4. Отрисовка модального окна сводной ведомости

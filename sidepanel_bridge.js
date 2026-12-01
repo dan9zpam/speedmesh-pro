@@ -524,6 +524,282 @@
         }
     }
 
+    function simulateStudentGrade(student, addedMarks = [], weightedMarks = null) {
+        const added = Array.isArray(addedMarks) ? addedMarks : [];
+        let baseSum = 0;
+        let baseWeight = 0;
+        if (Array.isArray(weightedMarks) && weightedMarks.length > 0) {
+            for (const item of weightedMarks) {
+                const g = Number(item?.grade);
+                const w = Math.max(1, Math.min(5, Number(item?.weight || 1)));
+                if (g >= 2 && g <= 5) {
+                    baseSum += g * w;
+                    baseWeight += w;
+                }
+            }
+        } else {
+            const marks = Array.isArray(student?.marks) ? student.marks : [];
+            const avg = parseAvg(student);
+            if (avg !== null && marks.length > 0) {
+                baseWeight = marks.length;
+                baseSum = avg * baseWeight;
+            } else if (marks.length > 0) {
+                for (const m of marks) {
+                    if (m >= 2 && m <= 5) {
+                        baseSum += m;
+                        baseWeight += 1;
+                    }
+                }
+            }
+        }
+
+        const currentAvg = baseWeight > 0 ? Math.round((baseSum / baseWeight) * 100) / 100 : null;
+        let simSum = baseSum;
+        let simWeight = baseWeight;
+        for (const item of added) {
+            const g = Number(item?.grade);
+            const w = Math.max(1, Math.min(5, Number(item?.weight || 1)));
+            if (g >= 2 && g <= 5) {
+                simSum += g * w;
+                simWeight += w;
+            }
+        }
+        const nextAvg = simWeight > 0 ? Math.round((simSum / simWeight) * 100) / 100 : null;
+        const delta = (currentAvg !== null && nextAvg !== null)
+            ? Math.round((nextAvg - currentAvg) * 100) / 100
+            : null;
+        const projectedMark = nextAvg === null ? 'н/а'
+            : nextAvg >= 4.5 ? '5'
+            : nextAvg >= 3.5 ? '4'
+            : nextAvg >= 3.0 ? '3'
+            : '2';
+
+        return {
+            currentAvg,
+            nextAvg,
+            delta,
+            baseWeight,
+            simWeight,
+            projectedMark,
+            passesAttestation: nextAvg !== null && nextAvg >= 3.0,
+            reachesFour: nextAvg !== null && nextAvg >= 3.5,
+            reachesFive: nextAvg !== null && nextAvg >= 4.5
+        };
+    }
+
+    function auditJournal(data) {
+        const students = Array.isArray(data?.students) ? data.students : [];
+        const cols = Array.isArray(data?.lessonColumns) ? data.lessonColumns : [];
+        const emptyLessons = cols.filter(c => !c.isTopicAvg && !c.isSummary && c.marksCount === 0).map(c => c.label);
+        const emptyTopicAvgs = cols.filter(c => c.isTopicAvg && !c.topicAvgFilled).map(c => c.label);
+        const noHomeworkCols = cols.filter(c => c.missingHomework).map(c => c.label);
+        const zeroMarks = [];
+        const underAttested = [];
+        const lowAvg = [];
+
+        for (const s of students) {
+            const count = Array.isArray(s.marks) ? s.marks.length : 0;
+            const avg = parseAvg(s);
+            if (count === 0) zeroMarks.push(s.name);
+            else if (count < 3) underAttested.push(`${s.name} (${count} оц.)`);
+            if (avg !== null && avg < 3.0) lowAvg.push(`${s.name} (${avg.toFixed(2).replace('.', ',')})`);
+        }
+
+        const issuesCount = emptyLessons.length + emptyTopicAvgs.length + zeroMarks.length + underAttested.length + lowAvg.length + noHomeworkCols.length;
+        return {
+            title: data?.title || 'Журнал МЭШ',
+            totalStudents: students.length,
+            emptyLessons,
+            emptyTopicAvgs,
+            noHomeworkCols,
+            zeroMarks,
+            underAttested,
+            lowAvg,
+            issuesCount,
+            ready: issuesCount === 0
+        };
+    }
+
+    function formatAuditReport(audit) {
+        if (!audit) return 'Нет данных для аудита.';
+        const lines = [`Аудит журнала: ${audit.title}`];
+        if (audit.ready) {
+            lines.push('Статус: нарушений не обнаружено, журнал готов к аттестации.');
+            return lines.join('\n');
+        }
+        if (audit.emptyLessons.length) {
+            lines.push(`Уроки без единой оценки (${audit.emptyLessons.length}): ${audit.emptyLessons.slice(0, 10).join(', ')}`);
+        }
+        if (audit.emptyTopicAvgs.length) {
+            lines.push(`Темы без среднего балла (${audit.emptyTopicAvgs.length}): ${audit.emptyTopicAvgs.slice(0, 8).join(', ')}`);
+        }
+        if (audit.noHomeworkCols.length) {
+            lines.push(`Уроки без отметки ДЗ (${audit.noHomeworkCols.length}): ${audit.noHomeworkCols.slice(0, 8).join(', ')}`);
+        }
+        if (audit.zeroMarks.length) {
+            lines.push(`Нет оценок вообще (${audit.zeroMarks.length}): ${audit.zeroMarks.join(', ')}`);
+        }
+        if (audit.underAttested.length) {
+            lines.push(`Меньше 3 оценок (${audit.underAttested.length}): ${audit.underAttested.join(', ')}`);
+        }
+        if (audit.lowAvg.length) {
+            lines.push(`Средний балл ниже 3,00 (${audit.lowAvg.length}): ${audit.lowAvg.join(', ')}`);
+        }
+        return lines.join('\n');
+    }
+
+    function buildBatchParentNotices(data, dynamics = null) {
+        const stats = analyzeJournalData(data);
+        const title = data?.title || 'дисциплине';
+        const studentsMap = new Map((data?.students || []).map(s => [cleanName(s.name), s]));
+        const targets = stats.atRisk.slice();
+        // Добавляем студентов с большим числом прогулов, даже если балл >= 3.0
+        for (const h of stats.highAbsences) {
+            if (!targets.some(t => cleanName(t.name) === cleanName(h.name))) {
+                targets.push({ ...h, reason: `прогулы н: ${h.absences}` });
+            }
+        }
+
+        return targets.map(item => {
+            const full = studentsMap.get(cleanName(item.name)) || item;
+            const avg = parseAvg(full);
+            const avgStr = avg !== null ? avg.toFixed(2).replace('.', ',') : 'нет оценок';
+            const marksCount = Array.isArray(full.marks) ? full.marks.length : (item.marksCount || 0);
+            const abs = Number(full.absences || 0);
+            const dyn = dynamics?.perStudent?.[cleanName(item.name)];
+            const dynPart = (dyn && dyn.deltaAvg !== null && dyn.deltaAvg !== 0)
+                ? ` Динамика среднего балла: ${dyn.deltaAvg > 0 ? '+' : ''}${dyn.deltaAvg.toFixed(2).replace('.', ',')}.`
+                : '';
+            const absPart = abs > 0 ? ` Пропусков без уважительной причины (н): ${abs}.` : '';
+            const actionPart = avg === null || marksCount < 3
+                ? 'Для аттестации необходимо минимум 3 оценки — прошу проконтролировать сдачу работ на ближайших занятиях.'
+                : avg < 3.0
+                    ? `Текущий балл ниже проходного (3,00). Прошу проконтролировать выполнение и сдачу задолженностей до аттестации.`
+                    : 'Прошу обратить внимание на посещаемость занятий.';
+            const text = [
+                `Здравствуйте! Сообщаю об успеваемости студента ${item.name} по дисциплине «${title}».`,
+                `Текущий средний балл: ${avgStr} (оценок: ${marksCount}).${dynPart}${absPart}`,
+                actionPart
+            ].join('\n');
+            return { name: item.name, reason: item.reason, text };
+        });
+    }
+
+    function buildMaxAbsenceSummary({ dateStr = '', curatorGroups = [], monitorState = null, journalData = null } = {}) {
+        const groups = normalizeCuratorGroups(curatorGroups);
+        const day = dateStr || monitorState?.day || new Date().toLocaleDateString('ru-RU');
+        const unexcused = new Map();
+        const excused = new Set();
+
+        // 1. Из фонового монитора пропусков кураторской группы
+        if (Array.isArray(monitorState?.entries)) {
+            for (const e of monitorState.entries) {
+                const name = cleanName(e.name);
+                if (!name) continue;
+                const subj = e.subject || e.lesson || '';
+                if (!unexcused.has(name)) unexcused.set(name, new Set());
+                if (subj) unexcused.get(name).add(subj);
+            }
+        }
+
+        // 2. Из открытого журнала (отметки за сегодняшний день, если есть)
+        if (Array.isArray(journalData?.todayAbsences)) {
+            for (const item of journalData.todayAbsences) {
+                const name = cleanName(item.name);
+                if (!name) continue;
+                if (item.type === 'б') {
+                    excused.add(name);
+                } else if (item.type === 'н') {
+                    if (!unexcused.has(name)) unexcused.set(name, new Set());
+                }
+            }
+        }
+
+        const headerGroup = groups.length > 0 ? ` (${groups.join(', ')})` : (monitorState?.groupName ? ` (${monitorState.groupName})` : '');
+        const lines = [`Сводка посещаемости за ${day}${headerGroup}:`];
+
+        if (unexcused.size > 0) {
+            lines.push(`Отсутствуют без уважительной причины (н — ${unexcused.size}):`);
+            let i = 1;
+            for (const [name, subjects] of unexcused.entries()) {
+                const subjStr = subjects.size > 0 ? ` (${Array.from(subjects).slice(0, 3).join(', ')})` : '';
+                lines.push(`${i++}. ${name}${subjStr}`);
+            }
+        } else {
+            lines.push('Пропусков без уважительной причины (н): не зафиксировано.');
+        }
+
+        if (excused.size > 0) {
+            lines.push(`По болезни (б — ${excused.size}): ${Array.from(excused).join(', ')}.`);
+        }
+
+        return {
+            unexcusedCount: unexcused.size,
+            excusedCount: excused.size,
+            text: lines.join('\n')
+        };
+    }
+
+    function buildDebtorsRegistry(summary) {
+        if (!summary || !Array.isArray(summary.students) || summary.students.length === 0) {
+            return { hasData: false, courseName: '', date: '', totalSubjects: 0, debtors: [] };
+        }
+        const subjects = Array.isArray(summary.subjects) ? summary.subjects : [];
+        const debtors = [];
+        for (const s of summary.students) {
+            const subMap = s.subjects || {};
+            const failedSubjects = [];
+            const missingSubjects = [];
+            for (const subj of subjects) {
+                const val = subMap[subj];
+                if (val === undefined || val === null) {
+                    missingSubjects.push(subj);
+                } else if (Number(val) < 3.0) {
+                    failedSubjects.push(`${subj} (${Number(val).toFixed(2).replace('.', ',')})`);
+                }
+            }
+            if (failedSubjects.length > 0 || (missingSubjects.length > 0 && missingSubjects.length >= Math.ceil(subjects.length * 0.5))) {
+                debtors.push({
+                    name: s.name,
+                    overallAvg: s.overallAvg,
+                    failedCount: failedSubjects.length,
+                    failedSubjects,
+                    missingCount: missingSubjects.length,
+                    missingSubjects
+                });
+            }
+        }
+        debtors.sort((a, b) => (b.failedCount - a.failedCount) || (b.missingCount - a.missingCount) || a.name.localeCompare(b.name, 'ru'));
+        return {
+            hasData: true,
+            courseName: summary.courseName || 'Группа',
+            date: summary.date || '',
+            totalSubjects: subjects.length,
+            debtors
+        };
+    }
+
+    function formatDebtorsReport(registry) {
+        if (!registry?.hasData) {
+            return 'Сводка по всем предметам группы ещё не собрана. Открой раздел «Журналы группы» в МЭШ и нажми сбор сводной ведомости — данные автоматически появятся здесь.';
+        }
+        const lines = [
+            `Реестр должников: ${registry.courseName}${registry.date ? ` (от ${registry.date})` : ''}`,
+            `Всего дисциплин в сводке: ${registry.totalSubjects}. Проблемных студентов: ${registry.debtors.length}.`
+        ];
+        if (registry.debtors.length === 0) {
+            lines.push('Задолженностей по предметам нет.');
+            return lines.join('\n');
+        }
+        registry.debtors.slice(0, 20).forEach((d, idx) => {
+            const parts = [];
+            if (d.failedSubjects.length) parts.push(`долги (${d.failedCount}): ${d.failedSubjects.join('; ')}`);
+            if (d.missingCount > 0) parts.push(`нет оценок по ${d.missingCount} предм.`);
+            lines.push(`${idx + 1}. ${d.name} — ${parts.join(' | ')}`);
+        });
+        return lines.join('\n');
+    }
+
     // Самодостаточная функция для chrome.scripting.executeScript (без внешних замыканий!)
     function extractJournalFromPage() {
         const href = window.location.href || '';
@@ -538,7 +814,27 @@
             }
         });
 
+        // Собираем листовые заголовки колонок для аудита и определения сегодняшней даты
+        const leafHeaders = [];
+        const headerRows = Array.from(document.querySelectorAll('thead tr'));
+        const lastHeaderRow = headerRows[headerRows.length - 1];
+        if (lastHeaderRow) {
+            Array.from(lastHeaderRow.children).forEach(th => {
+                if ((th.colSpan || 1) > 1) return;
+                const txt = (th.textContent || '').replace(/\s+/g, ' ').trim();
+                const cls = String(th.className || '');
+                const isToday = /today|current/i.test(cls);
+                const lower = txt.toLowerCase();
+                const isTopicAvg = lower.includes('по теме') || (lower.includes('теме') && lower.includes('балл'));
+                const isSummary = !isTopicAvg && (lower === 'ср.' || lower === 'ср' || lower.includes('итог') || lower.includes('аттест'));
+                leafHeaders.push({ label: txt || 'Урок', isToday, isTopicAvg, isSummary, marksCount: 0, topicAvgFilled: false, missingHomework: false });
+            });
+        }
+
         const students = [];
+        const studentWeights = {};
+        const todayAbsences = [];
+        const subscriptMap = { '₁': 1, '₂': 2, '₃': 3, '₄': 4, '₅': 5, '₆': 6, '₇': 7, '₈': 8, '₉': 9 };
         const rows = Array.from(document.querySelectorAll('tbody tr')).filter(tr => tr.querySelectorAll('td').length >= 2);
         for (const tr of rows) {
             const cells = Array.from(tr.children).filter(el => el.tagName === 'TD' || el.tagName === 'TH');
@@ -549,12 +845,15 @@
             if (!name || name.length < 3 || /^список/i.test(name)) continue;
 
             const marks = [];
+            const weighted = [];
             let absences = 0;
             let excused = 0;
             let avg = null;
 
             for (let i = 1; i < cells.length; i++) {
                 const txt = (cells[i].textContent || '').replace(/\s+/g, ' ').trim();
+                const colMeta = leafHeaders[i - 1] || null;
+                const cellIsToday = colMeta?.isToday || /today|current/i.test(String(cells[i].className || ''));
                 if (!txt) continue;
 
                 // Последняя колонка обычно итоговый средний балл (4,3 или 4.35)
@@ -563,22 +862,38 @@
                     continue;
                 }
                 // Промежуточные средние баллы "5,00" пропускаем при сборе сырых оценок
-                if (/^\d[.,]\d{2}$/.test(txt)) continue;
+                if (/^\d[.,]\d{2}$/.test(txt)) {
+                    if (colMeta && colMeta.isTopicAvg) colMeta.topicAvgFilled = true;
+                    continue;
+                }
 
                 const lower = txt.toLowerCase();
                 const nMatches = lower.match(/(?:^|\s)н(?=\s|$)/g);
-                if (nMatches) absences += nMatches.length;
-                const bMatches = lower.match(/(?:^|\s)б(?=\s|$)/g);
-                if (bMatches) excused += bMatches.length;
-
-                const normalized = txt.replace(/[₁₂₃₄₅₆₇₈₉]/g, '');
-                const gradeMatches = normalized.match(/\b[2345]\b/g);
-                if (gradeMatches) {
-                    for (const g of gradeMatches) marks.push(Number(g));
+                if (nMatches) {
+                    absences += nMatches.length;
+                    if (cellIsToday) todayAbsences.push({ name, type: 'н' });
                 }
+                const bMatches = lower.match(/(?:^|\s)б(?=\s|$)/g);
+                if (bMatches) {
+                    excused += bMatches.length;
+                    if (cellIsToday) todayAbsences.push({ name, type: 'б' });
+                }
+
+                const weightedRe = /([2345])([₁₂₃₄₅₆₇₈₉])?/g;
+                let m;
+                let foundInCell = false;
+                while ((m = weightedRe.exec(txt)) !== null) {
+                    const grade = Number(m[1]);
+                    const weight = m[2] ? (subscriptMap[m[2]] || 1) : 1;
+                    marks.push(grade);
+                    weighted.push({ grade, weight });
+                    foundInCell = true;
+                }
+                if (foundInCell && colMeta) colMeta.marksCount++;
             }
 
             students.push({ name, avg, marks, absences, excused });
+            studentWeights[name] = weighted;
         }
 
         // Заголовки разделов страницы (для общения на любой вкладке МЭШ)
@@ -631,6 +946,9 @@
             pageType,
             topics,
             students,
+            studentWeights,
+            lessonColumns: leafHeaders.filter(c => !/^список/i.test(c.label)),
+            todayAbsences,
             headings,
             pageText,
             detectedCuratorGroups
@@ -661,6 +979,13 @@
         buildParentNoticePrompt,
         buildDynamicsPrompt,
         detectIntent,
+        simulateStudentGrade,
+        auditJournal,
+        formatAuditReport,
+        buildBatchParentNotices,
+        buildMaxAbsenceSummary,
+        buildDebtorsRegistry,
+        formatDebtorsReport,
         extractJournalFromPage,
         extractPageContext: extractJournalFromPage
     };

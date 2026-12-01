@@ -46,7 +46,7 @@
             const added = snapshot.entries.filter(item => !seen.has(item.key));
             for (const item of snapshot.entries) seen.add(item.key);
             // Save before notifying: multiple tabs, reloads and worker restarts cannot repeat a notice.
-            current = { context: snapshot.context, scope: snapshot.scope, groupName: config.groupName, day: snapshot.day, seen: [...seen], checkedAt: Date.now(), baselineAt: same ? previous.baselineAt : Date.now(), count: snapshot.entries.length, error: null };
+            current = { context: snapshot.context, scope: snapshot.scope, groupName: config.groupName, day: snapshot.day, seen: [...seen], entries: snapshot.entries.slice(0, 120), checkedAt: Date.now(), baselineAt: same ? previous.baselineAt : Date.now(), count: snapshot.entries.length, error: null };
             await chrome.storage.local.set({ [STATE]: current });
             if (!same || !added.length) return;
             const info = notice(snapshot, added);
