@@ -227,6 +227,7 @@
             .mesh-ai-quick-grid {
                 display:flex; flex-wrap:wrap; gap:6px;
             }
+            .mesh-ai-quick-grid[hidden] { display:none !important; }
             #mesh-task-center .mesh-ai-quick-btn {
                 padding:5px 11px; font-size:12px; font-weight:500; border-radius:999px;
                 background:var(--mesh-tc-glass-elevated, rgba(255, 255, 255, 0.54));
@@ -353,6 +354,7 @@
             <div class="mesh-ai-pop-head">
                 <div class="mesh-ai-brand">MeshChrome <span class="mesh-ai-pill">Nano</span></div>
                 <div class="mesh-ai-pop-actions">
+                    <button type="button" id="mesh-ai-actions-toggle" class="mesh-ai-pop-mini-btn" hidden>Действия</button>
                     <button type="button" id="mesh-ai-edit-btn" class="mesh-ai-pop-mini-btn">Настроить</button>
                     <button type="button" id="mesh-ai-pop-close" class="mesh-ai-pop-mini-btn" aria-label="Свернуть">×</button>
                 </div>
@@ -406,6 +408,7 @@
         const aiPopover = root.querySelector('#mesh-ai-popover');
         const aiStudentSelect = root.querySelector('#mesh-ai-student-select');
         const aiQuickGrid = root.querySelector('#mesh-ai-quick-grid');
+        const aiActionsToggle = root.querySelector('#mesh-ai-actions-toggle');
         const aiEditBtn = root.querySelector('#mesh-ai-edit-btn');
         const aiEditor = root.querySelector('#mesh-ai-editor');
         const aiEditorList = root.querySelector('#mesh-ai-editor-list');
@@ -568,6 +571,15 @@
         }
         renderEditorListFn = renderEditorList;
 
+        function setQuickActionsVisible(visible) {
+            if (aiQuickGrid) aiQuickGrid.hidden = !visible;
+            if (aiActionsToggle) aiActionsToggle.hidden = visible;
+            if (aiStudentSelect) {
+                if (!visible) aiStudentSelect.hidden = true;
+                else refreshStudentsSelect();
+            }
+        }
+
         function setBusyUI(next) {
             compactBusy = next;
             aiSend.disabled = next;
@@ -628,9 +640,10 @@
             aiEditBtn.classList.remove('active');
             const activeData = refreshStudentsSelect() || bridge.extractPageContext();
             const selectedStudent = aiStudentSelect?.value || '';
+            setQuickActionsVisible(false);
 
             if (action.kind === 'characteristic') {
-                aiCharPanel.hidden = !aiCharPanel.hidden;
+                aiCharPanel.hidden = false;
                 return;
             }
             aiCharPanel.hidden = true;
@@ -742,6 +755,10 @@
 
         async function runCompactQuestion(question) {
             if (compactBusy || !question) return;
+            setQuickActionsVisible(false);
+            aiCharPanel.hidden = true;
+            aiEditor.hidden = true;
+            aiEditBtn.classList.remove('active');
             const bridge = window.MeshChromeBridge;
             if (bridge && compactPendingGrade) {
                 if (/^(?:отмена|не надо|стоп|cancel)$/i.test(question)) {
@@ -827,7 +844,10 @@
         }
 
         // Characteristic inline panel handlers
-        aiCharCancel.onclick = () => { aiCharPanel.hidden = true; };
+        aiCharCancel.onclick = () => {
+            aiCharPanel.hidden = true;
+            setQuickActionsVisible(true);
+        };
         aiCharRun.onclick = async () => {
             const bridge = window.MeshChromeBridge;
             if (!bridge) return;
@@ -836,9 +856,17 @@
             const purpose = aiCharPurpose?.value || 'Для администрации / СП';
             const studentName = aiStudentSelect?.value || '';
             aiCharPanel.hidden = true;
+            setQuickActionsVisible(false);
             const prompt = bridge.buildCharacteristicPrompt(activeData, studentName, { tags, purpose, curatorGroups });
             await runNanoPrompt(prompt, 'characteristic');
         };
+
+        if (aiActionsToggle) {
+            aiActionsToggle.onclick = () => {
+                aiCharPanel.hidden = true;
+                setQuickActionsVisible(true);
+            };
+        }
 
         // Editor handlers
         aiEditBtn.onclick = () => {
@@ -847,6 +875,7 @@
             aiEditBtn.classList.toggle('active', willOpen);
             if (willOpen) {
                 aiCharPanel.hidden = true;
+                setQuickActionsVisible(true);
                 renderEditorList();
             }
         };

@@ -674,11 +674,26 @@ test('Liquid Glass bottom hub toggles without sidePanel, edits/reorders/adds cus
     const initialBtns = Array.from(quickGrid.querySelectorAll('.mesh-ai-quick-btn')).map(b => b.textContent);
     assert.deepEqual(initialBtns, ['Сводка', 'Риски', 'Характеристика', 'Служебная', 'Идеи ДЗ', 'Должники']);
 
-    // 2. Inline characteristic panel opens cleanly on click
+    // 2. Clicking a quick action hides the quick actions grid immediately and reveals 'Действия'
+    const actionsToggle = doc.getElementById('mesh-ai-actions-toggle');
+    assert.equal(actionsToggle.hidden, true);
     quickGrid.querySelector('[data-action-id="characteristic"]').click();
     const charPanel = doc.getElementById('mesh-ai-char-panel');
     assert.equal(charPanel.hidden, false);
+    assert.equal(quickGrid.hidden, true);
+    assert.equal(actionsToggle.hidden, false);
     assert.equal(charPanel.querySelectorAll('.mesh-ai-char-tag').length, 8);
+
+    // Clicking 'Действия' brings quick actions back and hides char panel
+    actionsToggle.click();
+    assert.equal(quickGrid.hidden, false);
+    assert.equal(actionsToggle.hidden, true);
+    assert.equal(charPanel.hidden, true);
+
+    // Clicking 'Должники' also hides quick actions immediately
+    quickGrid.querySelector('[data-action-id="debtors"]').click();
+    assert.equal(quickGrid.hidden, true);
+    assert.equal(actionsToggle.hidden, false);
 
     // 3. Editor allows adding a custom button, disabling a default button, and persists to storage
     editBtn.click();
