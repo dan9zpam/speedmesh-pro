@@ -8,7 +8,8 @@
     const meshUrl = value => { try { const url = new URL(value); return ['http:', 'https:'].includes(url.protocol) && ['school.mos.ru', 'dnevnik.mos.ru'].some(host => url.hostname === host || url.hostname.endsWith('.' + host)); } catch { return false; } };
     async function settings() {
         const data = (await chrome.storage.local.get(KEY))[KEY] || {};
-        return { enabled: data.enabled !== false, groupName: typeof data.groupName === 'string' && data.groupName.trim() ? data.groupName.trim() : 'ИСП2311', minutes: [1, 2, 5, 10].includes(data.minutes) ? data.minutes : 1 };
+        const groupName = typeof data.groupName === 'string' ? data.groupName.trim() : '';
+        return { enabled: Boolean(data.enabled === true && groupName), groupName, minutes: [1, 2, 5, 10].includes(data.minutes) ? data.minutes : 1 };
     }
     async function schedule() {
         const config = await settings();

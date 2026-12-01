@@ -87,14 +87,27 @@
         return { reqHeaders, yearStart, yearEnd, startAt, stopAt, aid, todayRuStr, todayStr };
     }
 
+    function extractCohortCodes(text) {
+        const matches = String(text || '').toUpperCase().match(/[А-ЯЁA-Z]{2,6}[-]?\d{2,4}(?:\.\d+)?/g) || [];
+        return matches.filter(m => !/^(?:ОП|МДК|ДУП|УП|ПП|ФГОС|СПО|МЭШ|ЦДЗ)/i.test(m));
+    }
+
+    function extractPrimaryCohortName(group, fallback = "Группа") {
+        if (!group) return fallback;
+        const direct = String(group.class_unit_name || group.short_name || '').trim();
+        if (direct) return direct.replace(/[/\\:*?"<>|]/g, '_');
+        const codes = extractCohortCodes(group.name || '');
+        if (codes.length > 0) return codes[0];
+        return fallback;
+    }
+
     function filterCuratorGroups(rawGroups) {
         if (!Array.isArray(rawGroups)) return [];
         let filtered = rawGroups.filter(g => {
             if (g.is_metagroup) return false;
             if (g.class_unit_ids && g.class_unit_ids.length > 1) return false;
-            let normName = (g.name || "").toUpperCase().replace(/\s+/g, '');
-            let matches = normName.match(/(?:ИСП|РУПО)\d+/g) || [];
-            let uniqueGroups = new Set(matches);
+            let matches = extractCohortCodes(g.name || '');
+            let uniqueGroups = new Set(matches.map(m => m.split('.')[0]));
             if (uniqueGroups.size > 1) return false;
             return true;
         });
@@ -289,9 +302,7 @@
                         const zipBlob = await zip.generateAsync({ type: "blob" });
                         const blobUrl = URL.createObjectURL(zipBlob);
                         
-                        let courseName = "Журналы_Куратора";
-                        let match = (groups[0].name || "").match(/(?:ИСП|РУПО)\d+(\.\d+)?/);
-                        if (match) courseName = match[0];
+                        const courseName = extractPrimaryCohortName(groups[0], "Журналы_Куратора");
                         const fileName = `${courseName}_Журналы_${yearStart}-${yearEnd}.zip`;
                         
                         const a = document.createElement('a');
@@ -612,9 +623,7 @@
         }
 
         // 3. Подготовка итоговых данных по студентам
-        let courseName = "Группа";
-        let match = (groups[0].name || "").match(/(?:ИСП|РУПО)\d+(\.\d+)?/);
-        if (match) courseName = match[0];
+        const courseName = extractPrimaryCohortName(groups[0], "Группа");
 
         const allStudents = Array.from(studentMap.keys()).sort((a, b) => a.localeCompare(b, 'ru'));
         const processedStudents = allStudents.map(name => {

@@ -7,8 +7,8 @@ const { JSDOM } = require('jsdom');
 const source = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 const clone = data => JSON.parse(JSON.stringify(data));
 
-async function worker() {
-    const state = { data: {}, events: {}, alarms: {}, notifications: [], mini: [], tabs: [{ id: 1, windowId: 1, active: true, url: 'https://school.mos.ru/journal' }], focused: true, shown: true, response: { ok: true, snapshot: { scope: 'teacher:14:123', groupName: 'ИСП2311', day: '2026-11-05', entries: [{ key: 'old', name: 'Иванов Иван' }] } } };
+async function worker(initialData = { meshAbsenceMonitor: { enabled: true, groupName: 'ИС-21', minutes: 1 } }) {
+    const state = { data: clone(initialData), events: {}, alarms: {}, notifications: [], mini: [], tabs: [{ id: 1, windowId: 1, active: true, url: 'https://school.mos.ru/journal' }], focused: true, shown: true, response: { ok: true, snapshot: { scope: 'teacher:14:123', groupName: 'ИС-21', day: '2026-11-05', entries: [{ key: 'old', name: 'Иванов Иван' }] } } };
     const event = key => ({ addListener: fn => { state.events[key] = fn; } });
     const chrome = {
         storage: { local: { get: async key => ({ [key]: clone(state.data[key] ?? null) }), set: async data => Object.assign(state.data, clone(data)), remove: async key => { delete state.data[key]; } } },
@@ -30,6 +30,14 @@ async function worker() {
     state.add = key => state.response.snapshot.entries.push({ key, name: 'Петров Петр' });
     await state.flush(); return state;
 }
+
+test('fresh install disables absence monitor with empty groupName until teacher configures their own group', async () => {
+    const s = await worker({});
+    const res = await s.request('getAbsenceMonitor');
+    assert.equal(res.settings.enabled, false);
+    assert.equal(res.settings.groupName, '');
+    assert.equal(s.alarms['mesh-absence-monitor'], undefined);
+});
 
 test('monitor establishes a quiet baseline then notifies once across polls and restarts', async () => {
     const s = await worker();
