@@ -26,7 +26,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         sendResponse({ ok: false, error: 'sidePanel API недоступен' });
         return;
     }
-    if (message.action === 'toggleMeshSidePanel' && openSidePanels.has(windowId)) {
+    if (message.action === 'toggleMeshSidePanel' && !message.forceOpen && openSidePanels.has(windowId)) {
         const port = openSidePanels.get(windowId);
         openSidePanels.delete(windowId);
         try { port.postMessage({ action: 'close' }); } catch {}

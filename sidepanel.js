@@ -61,16 +61,8 @@ document.addEventListener('DOMContentLoaded', () => {
     let chatHistory = [];
     let autoScanTimer = null;
 
-    // Загружаем сохранённые кураторские группы, компактный режим и настройку авто-скана
-    function applyCompactMode(enabled) {
-        document.body.classList.toggle('compact-mode', Boolean(enabled));
-        if (toggleCompactBtn) {
-            toggleCompactBtn.classList.toggle('active', Boolean(enabled));
-            toggleCompactBtn.textContent = enabled ? 'Полный' : 'Компактно';
-        }
-    }
-
-    chrome.storage.local.get([CURATOR_KEY, AUTOSCAN_KEY, COMPACT_KEY, 'meshAbsenceMonitor'], (stored) => {
+    // Загружаем сохранённые кураторские группы и настройку авто-скана
+    chrome.storage.local.get([CURATOR_KEY, AUTOSCAN_KEY, 'meshAbsenceMonitor'], (stored) => {
         const saved = Array.isArray(stored?.[CURATOR_KEY]) ? stored[CURATOR_KEY] : [];
         const monitorGroup = stored?.meshAbsenceMonitor?.groupName || '';
         curatorGroups = saved.length > 0
@@ -80,7 +72,6 @@ document.addEventListener('DOMContentLoaded', () => {
         if (autoScanToggle && typeof stored?.[AUTOSCAN_KEY] === 'boolean') {
             autoScanToggle.checked = stored[AUTOSCAN_KEY];
         }
-        applyCompactMode(stored?.[COMPACT_KEY] === true);
         if (!autoScanToggle || autoScanToggle.checked) {
             scheduleAutoScan(250);
         }
@@ -88,9 +79,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (toggleCompactBtn) {
         toggleCompactBtn.addEventListener('click', async () => {
-            const next = !document.body.classList.contains('compact-mode');
-            applyCompactMode(next);
-            await chrome.storage.local.set({ [COMPACT_KEY]: next });
+            await chrome.storage.local.set({ [COMPACT_KEY]: true });
+            try {
+                const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+                if (tab?.id) {
+                    await chrome.tabs.sendMessage(tab.id, { action: 'openCompactAiPopover' });
+                }
+            } catch {}
+            window.close();
         });
     }
 

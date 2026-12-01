@@ -45,6 +45,44 @@
             #mesh-task-launcher { margin:0; }
             #mesh-task-drawer { position:absolute; bottom:calc(100% + 10px); left:50%; transform:translateX(-50%); width:min(390px,calc(100vw - 32px)); max-height:calc(100vh - 150px); overflow:auto; background:var(--mesh-tc-surface, #0f172a); border:1px solid var(--mesh-tc-border, #475569); border-radius:16px; box-shadow:0 14px 45px var(--mesh-tc-shadow, #0f172a55); }
             #mesh-task-drawer[hidden] { display:none !important; }
+            #mesh-ai-popover {
+                position:absolute; bottom:calc(100% + 10px); left:50%; transform:translateX(-50%);
+                width:min(420px,calc(100vw - 32px));
+                background:var(--mesh-tc-surface, #0f172a);
+                border:1px solid var(--mesh-tc-border, #475569);
+                border-radius:14px;
+                box-shadow:0 14px 45px var(--mesh-tc-shadow, #0f172a66);
+                padding:10px;
+                display:flex; flex-direction:column; gap:8px;
+                animation:meshPopoverRise .16s ease-out;
+            }
+            #mesh-ai-popover[hidden] { display:none !important; }
+            @keyframes meshPopoverRise {
+                from { opacity:0; transform:translate(-50%, 8px); }
+                to { opacity:1; transform:translate(-50%, 0); }
+            }
+            .mesh-ai-pop-head { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:12px; color:var(--mesh-tc-muted, #94a3b8); }
+            .mesh-ai-pop-actions { display:flex; align-items:center; gap:6px; }
+            #mesh-task-center .mesh-ai-pop-mini-btn { padding:3px 8px; font-size:11px; border-radius:7px; }
+            #mesh-ai-pop-reply {
+                max-height:240px; overflow:auto; padding:8px 10px; border-radius:10px;
+                background:var(--mesh-tc-elevated, #1e293b);
+                border:1px solid var(--mesh-tc-border-subtle, #334155);
+                font-size:12px; line-height:1.45; white-space:pre-wrap; word-break:break-word;
+            }
+            #mesh-ai-pop-reply[hidden] { display:none !important; }
+            #mesh-ai-pop-reply table { width:100%; border-collapse:collapse; font-size:11px; margin:4px 0; }
+            #mesh-ai-pop-reply th, #mesh-ai-pop-reply td { border:1px solid var(--mesh-tc-border-subtle, #334155); padding:4px 6px; text-align:left; }
+            #mesh-ai-pop-reply th { background:var(--mesh-tc-surface, #0f172a); font-weight:600; }
+            .mesh-ai-pop-form { display:flex; gap:6px; align-items:center; }
+            #mesh-ai-pop-input {
+                flex:1; min-width:0; height:34px; padding:0 10px; border-radius:9px;
+                border:1px solid var(--mesh-tc-border, #475569);
+                background:var(--mesh-tc-elevated, #1e293b);
+                color:var(--mesh-tc-text, #f8fafc);
+                font:12px/1.3 system-ui,sans-serif; outline:none;
+            }
+            #mesh-ai-pop-input:focus { border-color:var(--mesh-tc-accent, #818cf8); }
             .mesh-task-header { display:flex; align-items:center; justify-content:space-between; padding:13px 15px; border-bottom:1px solid var(--mesh-tc-border-subtle, #334155); }
             #mesh-task-list, #mesh-task-controls { padding:0 12px; }
             .mesh-task-row { margin:12px 0; padding:12px; background:var(--mesh-tc-elevated, #1e293b); border:1px solid var(--mesh-tc-border-subtle, #334155); border-radius:12px; overflow-wrap:anywhere; }
@@ -73,16 +111,229 @@
             <div id="mesh-task-controls"></div><div id="mesh-task-list" aria-live="polite"></div>
             <p id="mesh-task-empty">Здесь появятся текущие задачи и их результаты.</p>
             <div class="mesh-task-header"><small>Задачи этой вкладки</small><button type="button" id="mesh-task-clear">Убрать завершённые</button></div>
+        </section><section id="mesh-ai-popover" aria-label="Быстрый запрос MeshChrome AI" hidden>
+            <div class="mesh-ai-pop-head">
+                <strong>MeshChrome Nano</strong>
+                <div class="mesh-ai-pop-actions">
+                    <button type="button" id="mesh-ai-pop-copy" class="mesh-ai-pop-mini-btn" hidden>Копировать</button>
+                    <button type="button" id="mesh-ai-pop-expand" class="mesh-ai-pop-mini-btn">Полная панель</button>
+                    <button type="button" id="mesh-ai-pop-close" class="mesh-ai-pop-mini-btn" aria-label="Свернуть">×</button>
+                </div>
+            </div>
+            <div id="mesh-ai-pop-reply" hidden></div>
+            <form class="mesh-ai-pop-form" id="mesh-ai-pop-form">
+                <input type="text" id="mesh-ai-pop-input" placeholder="Спросить по этой странице или любой группе..." autocomplete="off">
+                <button type="submit" id="mesh-ai-pop-send" class="mesh-ai-pop-mini-btn" style="height:34px;padding:0 12px;">Отправить</button>
+            </form>
         </section><div class="mesh-dock-actions"><button type="button" id="mesh-task-launcher" class="mesh-dock-btn" aria-expanded="false" aria-controls="mesh-task-drawer">Задачи</button><button type="button" id="mesh-ai-launcher" class="mesh-dock-btn" aria-label="Открыть боковую панель MeshChrome AI">MeshChrome AI</button></div>`;
         ensureBottomDock().append(root);
         launcher = root.querySelector('#mesh-task-launcher');
         const aiLauncher = root.querySelector('#mesh-ai-launcher');
-        if (aiLauncher) {
-            aiLauncher.onclick = () => {
+        const aiPopover = root.querySelector('#mesh-ai-popover');
+        const aiInput = root.querySelector('#mesh-ai-pop-input');
+        const aiSend = root.querySelector('#mesh-ai-pop-send');
+        const aiReply = root.querySelector('#mesh-ai-pop-reply');
+        const aiCopy = root.querySelector('#mesh-ai-pop-copy');
+        const aiExpand = root.querySelector('#mesh-ai-pop-expand');
+        const aiClose = root.querySelector('#mesh-ai-pop-close');
+        const aiForm = root.querySelector('#mesh-ai-pop-form');
+
+        let compactNanoSession = null;
+        let compactBusy = false;
+
+        function renderCompactReply(text) {
+            const bridge = window.MeshChromeBridge;
+            aiReply.hidden = false;
+            aiReply.dataset.rawText = String(text || '');
+            if (aiCopy) aiCopy.hidden = !text;
+            if (!bridge || typeof bridge.parseMarkdownBlocks !== 'function') {
+                aiReply.textContent = String(text || '');
+                return;
+            }
+            const blocks = bridge.parseMarkdownBlocks(text);
+            if (!blocks.some(b => b.type === 'table')) {
+                aiReply.textContent = String(text || '');
+                return;
+            }
+            aiReply.innerHTML = '';
+            for (const b of blocks) {
+                if (b.type === 'text') {
+                    const div = document.createElement('div');
+                    div.textContent = b.content;
+                    aiReply.append(div);
+                } else if (b.type === 'table') {
+                    const table = document.createElement('table');
+                    const thead = document.createElement('thead');
+                    const hr = document.createElement('tr');
+                    b.headers.forEach(h => { const th = document.createElement('th'); th.textContent = h; hr.append(th); });
+                    thead.append(hr);
+                    table.append(thead);
+                    const tbody = document.createElement('tbody');
+                    b.rows.forEach(r => {
+                        const tr = document.createElement('tr');
+                        for (let i = 0; i < b.headers.length; i++) {
+                            const td = document.createElement('td');
+                            td.textContent = r[i] !== undefined ? r[i] : '';
+                            tr.append(td);
+                        }
+                        tbody.append(tr);
+                    });
+                    table.append(tbody);
+                    aiReply.append(table);
+                }
+            }
+        }
+
+        function setCompactOpen(open) {
+            if (!aiPopover) return;
+            aiPopover.hidden = !open;
+            if (open) {
+                drawer.hidden = true;
+                launcher.setAttribute('aria-expanded', 'false');
+                setTimeout(() => aiInput?.focus(), 30);
+            }
+        }
+
+        async function runCompactQuestion(question) {
+            if (compactBusy || !question) return;
+            compactBusy = true;
+            aiSend.disabled = true;
+            aiInput.disabled = true;
+            renderCompactReply('Gemini Nano анализирует локально...');
+            try {
+                const lm = window.LanguageModel || self.ai?.languageModel;
+                if (!lm || typeof lm.create !== 'function') {
+                    throw new Error('Встроенный Gemini Nano не включён в Chrome. Нажмите «Полная панель» -> «Помощь».');
+                }
+                const bridge = window.MeshChromeBridge;
+                const activeData = bridge ? bridge.extractPageContext() : { title: document.title, url: location.href, students: [] };
+                let localStore = {};
+                try {
+                    localStore = await chrome.storage.local.get(['meshChromeKnowledge', 'meshMentorLastSummary', 'meshAbsenceMonitorState', 'meshChromeCuratorGroups']);
+                } catch {}
+                const curatorGroups = Array.isArray(localStore.meshChromeCuratorGroups) ? localStore.meshChromeCuratorGroups : [];
+                let resolved = bridge ? bridge.resolveContextForQuery(question, {
+                    activeData,
+                    knowledge: localStore.meshChromeKnowledge || null,
+                    mentorSummary: localStore.meshMentorLastSummary || null,
+                    monitorState: localStore.meshAbsenceMonitorState || null,
+                    curatorGroups
+                }) : null;
+
+                if (resolved && resolved.mode === 'cross-group' && resolved.needsLiveFetch && typeof bridge.fetchGroupDataFromMeshApi === 'function') {
+                    renderCompactReply(`Подтягиваю данные по группе ${resolved.requestedGroup}...`);
+                    const liveGroupData = await bridge.fetchGroupDataFromMeshApi(resolved.requestedGroup).catch(() => null);
+                    resolved = bridge.resolveContextForQuery(question, {
+                        activeData,
+                        knowledge: localStore.meshChromeKnowledge || null,
+                        mentorSummary: localStore.meshMentorLastSummary || null,
+                        monitorState: localStore.meshAbsenceMonitorState || null,
+                        liveGroupData,
+                        curatorGroups
+                    });
+                }
+
+                const systemPrompt = bridge ? bridge.buildSystemPrompt(curatorGroups) : 'Отвечай кратко на русском языке.';
+                if (compactNanoSession && resolved?.mode === 'cross-group') {
+                    try { compactNanoSession.destroy(); } catch {}
+                    compactNanoSession = null;
+                }
+                if (!compactNanoSession) {
+                    try {
+                        compactNanoSession = await lm.create({
+                            temperature: 0.25,
+                            topK: 16,
+                            initialPrompts: [{ role: 'system', content: systemPrompt }],
+                            expectedOutputs: [{ type: 'text', languages: ['ru'] }]
+                        });
+                    } catch {
+                        compactNanoSession = await lm.create({ systemPrompt, temperature: 0.25, topK: 16 });
+                    }
+                }
+
+                let finalPrompt;
+                if (resolved && resolved.mode === 'cross-group') {
+                    finalPrompt = `ФАКТЫ:\n${resolved.contextText}\n\nВОПРОС ПРЕПОДАВАТЕЛЯ: ${question}\nОтветь кратко, без смайликов и строго по фактам группы ${resolved.requestedGroup}.`;
+                } else if (bridge) {
+                    const intent = bridge.detectIntent(question);
+                    finalPrompt = ['table', 'summary', 'risks', 'homework', 'parent', 'dynamics'].includes(intent)
+                        ? bridge.buildPresetPrompt(intent, activeData, { compact: true, curatorGroups })
+                        : bridge.buildFreeQuestionPrompt(question, activeData, { curatorGroups });
+                } else {
+                    finalPrompt = question;
+                }
+
+                let replyText = '';
+                if (typeof compactNanoSession.promptStreaming === 'function') {
+                    for await (const chunk of compactNanoSession.promptStreaming(finalPrompt)) {
+                        replyText = (replyText && chunk.startsWith(replyText)) ? chunk : replyText + chunk;
+                        aiReply.textContent = replyText;
+                    }
+                } else {
+                    replyText = await compactNanoSession.prompt(finalPrompt);
+                }
+                renderCompactReply((replyText || 'Пустой ответ от Gemini Nano.').trim());
+            } catch (err) {
+                if (compactNanoSession) { try { compactNanoSession.destroy(); } catch {} compactNanoSession = null; }
+                renderCompactReply(err?.message || 'Ошибка Gemini Nano');
+            } finally {
+                compactBusy = false;
+                aiSend.disabled = false;
+                aiInput.disabled = false;
+                aiInput.focus();
+            }
+        }
+
+        if (aiForm) {
+            aiForm.addEventListener('submit', (e) => {
+                e.preventDefault();
+                const q = (aiInput.value || '').trim();
+                if (!q) return;
+                aiInput.value = '';
+                runCompactQuestion(q);
+            });
+        }
+        if (aiCopy) {
+            aiCopy.onclick = () => {
+                navigator.clipboard?.writeText(aiReply.dataset.rawText || aiReply.textContent || '').then(() => {
+                    aiCopy.textContent = 'Скопировано';
+                    setTimeout(() => { aiCopy.textContent = 'Копировать'; }, 1200);
+                });
+            };
+        }
+        if (aiClose) aiClose.onclick = () => setCompactOpen(false);
+        if (aiExpand) {
+            aiExpand.onclick = () => {
+                setCompactOpen(false);
+                if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+                    chrome.storage.local.set({ meshChromeCompactMode: false });
+                }
                 if (typeof chrome !== 'undefined' && chrome.runtime?.sendMessage) {
-                    chrome.runtime.sendMessage({ action: 'toggleMeshSidePanel' });
+                    chrome.runtime.sendMessage({ action: 'toggleMeshSidePanel', forceOpen: true });
                 }
             };
+        }
+        if (aiLauncher) {
+            aiLauncher.onclick = () => {
+                if (typeof chrome === 'undefined' || !chrome.storage?.local) {
+                    setCompactOpen(aiPopover.hidden);
+                    return;
+                }
+                chrome.storage.local.get(['meshChromeCompactMode'], (res) => {
+                    if (res?.meshChromeCompactMode === true) {
+                        setCompactOpen(aiPopover.hidden);
+                    } else if (chrome.runtime?.sendMessage) {
+                        chrome.runtime.sendMessage({ action: 'toggleMeshSidePanel' });
+                    }
+                });
+            };
+        }
+        if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
+            chrome.runtime.onMessage.addListener((msg) => {
+                if (msg?.action === 'openCompactAiPopover') {
+                    setCompactOpen(true);
+                }
+            });
         }
         drawer = root.querySelector('#mesh-task-drawer');
         list = root.querySelector('#mesh-task-list');
@@ -94,7 +345,13 @@
             for (const [id, task] of tasks) if (!active(task)) { task.row.remove(); tasks.delete(id); }
             refresh();
         };
-        root.addEventListener('keydown', event => { if (event.key === 'Escape') { setOpen(false); launcher.focus(); } });
+        root.addEventListener('keydown', event => {
+            if (event.key === 'Escape') {
+                setOpen(false);
+                setCompactOpen(false);
+                launcher.focus();
+            }
+        });
     }
 
     function setOpen(open) {

@@ -67,6 +67,7 @@
       ],
       "js": [
         "window_manager.js",
+        "sidepanel_bridge.js",
         "task_center.js",
         "content.js",
         "architect.js",
