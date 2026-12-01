@@ -4,6 +4,7 @@
 document.addEventListener('DOMContentLoaded', () => {
     const bridge = window.MeshChromeBridge;
     const SNAPSHOTS_KEY = 'meshChromeSnapshots';
+    const CURATOR_KEY = 'meshChromeCuratorGroups';
 
     const setupBox = document.getElementById('setup-box');
     const toggleSetupBtn = document.getElementById('toggle-setup');
@@ -17,6 +18,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const stQual = document.getElementById('st-qual');
     const stRisk = document.getElementById('st-risk');
     const stBorder = document.getElementById('st-border');
+    const curatorInput = document.getElementById('curator-input');
     const studentSelect = document.getElementById('student-select');
     const chartBtn = document.getElementById('chart-btn');
     const presetButtons = Array.from(document.querySelectorAll('.preset-btn[data-preset]'));
@@ -26,9 +28,29 @@ document.addEventListener('DOMContentLoaded', () => {
 
     let rawContext = null;
     let currentDynamics = null;
+    let curatorGroups = [];
     let isBusy = false;
     let nanoSession = null;
     let chatHistory = [];
+
+    // Загружаем сохранённые кураторские группы (и подхватываем группу из монитора пропусков, если задана)
+    chrome.storage.local.get([CURATOR_KEY, 'meshAbsenceMonitor'], (stored) => {
+        const saved = Array.isArray(stored?.[CURATOR_KEY]) ? stored[CURATOR_KEY] : [];
+        const monitorGroup = stored?.meshAbsenceMonitor?.groupName || '';
+        curatorGroups = saved.length > 0
+            ? bridge.normalizeCuratorGroups(saved)
+            : bridge.mergeCuratorGroups([], [], monitorGroup);
+        if (curatorInput) curatorInput.value = curatorGroups.join(', ');
+    });
+
+    if (curatorInput) {
+        curatorInput.addEventListener('change', async () => {
+            curatorGroups = bridge.normalizeCuratorGroups(curatorInput.value);
+            curatorInput.value = curatorGroups.join(', ');
+            await chrome.storage.local.set({ [CURATOR_KEY]: curatorGroups });
+            destroyNanoSession();
+        });
+    }
 
     // Синхронизируем тему с Speedmesh
     chrome.storage.sync.get(['activeTheme', 'menuTheme'], (data) => {
@@ -190,7 +212,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     async function scanActiveTab() {
         setBusy(true);
-        contextStatus.textContent = 'Считываю таблицу журнала...';
+        contextStatus.textContent = 'Считываю открытую вкладку МЭШ...';
         try {
             const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
             if (!tab?.id || !tab.url || (!tab.url.includes('school.mos.ru') && !tab.url.includes('dnevnik.mos.ru'))) {
@@ -198,19 +220,49 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             const results = await chrome.scripting.executeScript({
                 target: { tabId: tab.id },
-                func: bridge.extractJournalFromPage
+                func: bridge.extractPageContext
             });
             rawContext = results?.[0]?.result || null;
             if (!rawContext) throw new Error('Не удалось прочитать данные страницы.');
             destroyNanoSession();
             chatHistory = [];
-            currentDynamics = await updateSnapshotsAndDynamics(rawContext);
-            populateStudentSelect(rawContext);
+
+            // Автодополнение кураторских групп, если открыта страница руководства группой
+            if (rawContext.detectedCuratorGroups?.length) {
+                const merged = bridge.mergeCuratorGroups(curatorGroups, rawContext.detectedCuratorGroups);
+                if (merged.length !== curatorGroups.length) {
+                    curatorGroups = merged;
+                    if (curatorInput) curatorInput.value = curatorGroups.join(', ');
+                    await chrome.storage.local.set({ [CURATOR_KEY]: curatorGroups });
+                }
+            }
+
             const count = rawContext.students?.length || 0;
             const topicsCount = rawContext.topics?.length || 0;
-            const snaps = currentDynamics?.snapshotsCount || 1;
-            contextStatus.textContent = `${rawContext.title} · Студентов: ${count} · Тем: ${topicsCount} · Снимков: ${snaps}`;
-            renderQuickStats(rawContext, currentDynamics);
+            if (count > 0) {
+                currentDynamics = await updateSnapshotsAndDynamics(rawContext);
+                populateStudentSelect(rawContext);
+                studentSelect.style.display = 'block';
+                const snaps = currentDynamics?.snapshotsCount || 1;
+                contextStatus.textContent = `${rawContext.title} · Студентов: ${count} · Тем: ${topicsCount} · Снимков: ${snaps}`;
+                renderQuickStats(rawContext, currentDynamics);
+            } else {
+                currentDynamics = null;
+                populateStudentSelect({ students: [] });
+                studentSelect.style.display = 'none';
+                quickStatsEl.classList.remove('visible');
+                const typeNames = {
+                    schedule: 'расписание',
+                    homework: 'домашние задания',
+                    ktp: 'КТП',
+                    help: 'справка',
+                    crm: 'МЦРПО CRM',
+                    curator: 'кураторство',
+                    general: 'страница МЭШ'
+                };
+                const typeLabel = typeNames[rawContext.pageType] || 'страница МЭШ';
+                contextStatus.textContent = `${rawContext.title} (${typeLabel}, ${rawContext.pageText?.length || 0} симв.)`;
+            }
         } catch (err) {
             contextStatus.textContent = 'Ошибка чтения: ' + err.message;
         } finally {
@@ -377,7 +429,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const createOpts = {
             temperature: 0.25,
             topK: 16,
-            initialPrompts: [{ role: 'system', content: bridge.buildSystemPrompt() }],
+            initialPrompts: [{ role: 'system', content: bridge.buildSystemPrompt(curatorGroups) }],
             expectedOutputs: [{ type: 'text', languages: ['ru'] }],
             monitor(m) {
                 m.addEventListener('downloadprogress', (e) => {
@@ -391,7 +443,7 @@ document.addEventListener('DOMContentLoaded', () => {
             nanoSession = await lm.create(createOpts);
         } catch {
             nanoSession = await lm.create({
-                systemPrompt: bridge.buildSystemPrompt(),
+                systemPrompt: bridge.buildSystemPrompt(curatorGroups),
                 temperature: 0.25,
                 topK: 16
             });
@@ -460,7 +512,8 @@ document.addEventListener('DOMContentLoaded', () => {
             runPrompt(label, (data, dynamics) => bridge.buildPresetPrompt(preset, data, {
                 compact: true,
                 dynamics,
-                studentName: selectedStudent
+                studentName: selectedStudent,
+                curatorGroups
             }));
         });
     });
@@ -478,7 +531,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const mentioned = bridge.findMentionedStudents(text, rawContext);
         const focusedStudent = mentioned[0]?.name || studentSelect.value || '';
 
-        if (intent === 'chart') {
+        if (intent === 'chart' && rawContext.students?.length > 0) {
             appendMessage('user', text);
             await renderChartCard(focusedStudent);
             return;
@@ -487,11 +540,12 @@ document.addEventListener('DOMContentLoaded', () => {
             runPrompt(text, (data, dynamics) => bridge.buildPresetPrompt(intent, data, {
                 compact: true,
                 dynamics,
-                studentName: focusedStudent
+                studentName: focusedStudent,
+                curatorGroups
             }));
             return;
         }
-        runPrompt(text, (data) => bridge.buildFreeQuestionPrompt(text, data));
+        runPrompt(text, (data) => bridge.buildFreeQuestionPrompt(text, data, { curatorGroups }));
     }
 
     sendBtn.addEventListener('click', handleSend);

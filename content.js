@@ -1039,10 +1039,30 @@ function showPerformanceChartModal() {
     };
 }
 
-// Авто-кнопка восстановления на экране «Ошибка получения данных» в МЭШ
+// Автоматическое восстановление на экране «Ошибка получения данных» в МЭШ
 (function initMeshErrorRecovery() {
     const BTN_ID = 'mesh-error-recovery-btn';
     let lastCheckAt = 0;
+    let autoTriggered = false;
+
+    function triggerRecovery(auto, btn) {
+        if (btn) {
+            btn.disabled = true;
+            btn.textContent = 'Очистка кэша и кук МЭШ...';
+        }
+        try { sessionStorage.clear(); } catch {}
+        chrome.runtime.sendMessage({ action: 'clearMeshSiteData', auto }, (res) => {
+            if (auto && res?.throttled) {
+                if (btn) {
+                    btn.disabled = false;
+                    btn.textContent = 'Повторить сброс кэша и кук МЭШ';
+                }
+                return;
+            }
+            window.location.reload();
+        });
+    }
+
     function checkErrorScreen() {
         if (!document.body || document.getElementById(BTN_ID)) return;
         const now = Date.now();
@@ -1063,15 +1083,14 @@ function showPerformanceChartModal() {
         btn.type = 'button';
         btn.textContent = 'Сбросить кэш и куки МЭШ и обновить';
         btn.style.cssText = 'margin-top:16px;padding:10px 18px;border-radius:10px;border:none;background:#2563eb;color:#fff;font-size:13px;font-weight:600;cursor:pointer;box-shadow:0 4px 12px rgba(37,99,235,0.3);display:inline-flex;align-items:center;gap:8px;';
-        btn.addEventListener('click', () => {
-            btn.disabled = true;
-            btn.textContent = 'Очистка кэша и кук МЭШ...';
-            try { sessionStorage.clear(); } catch {}
-            chrome.runtime.sendMessage({ action: 'clearMeshSiteData' }, () => {
-                window.location.reload();
-            });
-        });
+        btn.addEventListener('click', () => triggerRecovery(false, btn));
         host.appendChild(btn);
+
+        // Автоматическая очистка кэша и перезагрузка (с защитой от цикла на 90 сек в background)
+        if (!autoTriggered) {
+            autoTriggered = true;
+            triggerRecovery(true, btn);
+        }
     }
     document.addEventListener('SpeedmeshDOMReady', checkErrorScreen);
     setTimeout(checkErrorScreen, 1500);

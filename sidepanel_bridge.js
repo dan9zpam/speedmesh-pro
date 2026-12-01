@@ -146,14 +146,54 @@
         };
     }
 
-    function formatCompactForNano(data) {
+    function normalizeCuratorGroups(list) {
+        const out = [];
+        const seen = new Set();
+        const items = Array.isArray(list) ? list : String(list || '').split(/[,;\n]+/);
+        for (const raw of items) {
+            const val = String(raw || '').replace(/\s+/g, ' ').trim();
+            if (!val) continue;
+            const key = val.toLowerCase();
+            if (!seen.has(key)) {
+                seen.add(key);
+                out.push(val);
+            }
+        }
+        return out;
+    }
+
+    function mergeCuratorGroups(existing = [], detected = [], monitorGroup = '') {
+        return normalizeCuratorGroups([
+            ...(Array.isArray(existing) ? existing : []),
+            ...(Array.isArray(detected) ? detected : []),
+            monitorGroup
+        ]);
+    }
+
+    function formatCuratorLine(curatorGroups) {
+        const groups = normalizeCuratorGroups(curatorGroups);
+        if (groups.length === 0) return 'Кураторские группы преподавателя: нет.';
+        if (groups.length === 1) return `Кураторская группа преподавателя: ${groups[0]}.`;
+        return `Кураторские группы преподавателя (${groups.length}): ${groups.join(', ')}.`;
+    }
+
+    function formatCompactForNano(data, { curatorGroups = [] } = {}) {
+        const curatorLine = formatCuratorLine(curatorGroups.length ? curatorGroups : data?.curatorGroups);
         if (!data || !Array.isArray(data.students) || data.students.length === 0) {
-            return `Страница: ${data?.title || 'МЭШ'}. Таблица журнала не найдена.`;
+            const lines = [
+                `Страница МЭШ (${data?.pageType || 'general'}): ${data?.title || 'МЭШ'}`,
+                data?.url ? `URL: ${data.url}` : null,
+                curatorLine,
+                data?.headings?.length ? `Разделы: ${data.headings.slice(0, 10).join(' | ')}` : null,
+                data?.pageText ? `Содержимое страницы:\n${data.pageText.slice(0, 1500)}` : 'Текст страницы не извлечён.'
+            ].filter(Boolean);
+            return lines.join('\n');
         }
         const stats = analyzeJournalData(data);
         const fmtAvg = (v) => (v === null ? 'нет' : v.toFixed(2).replace('.', ','));
         const lines = [
             `Журнал: ${data.title}`,
+            curatorLine,
             data.topics?.length ? `Темы: ${data.topics.slice(0, 12).join('; ')}` : null,
             `Группа: ${stats.total} студ., ср. балл ${fmtAvg(stats.groupAvg)}, успеваемость ${stats.successPct}%, качество ${stats.qualityPct}%.`
         ].filter(Boolean);
@@ -183,21 +223,26 @@
         return lines.join('\n');
     }
 
-    function buildSystemPrompt() {
+    function buildSystemPrompt(curatorGroups = []) {
+        const curatorLine = formatCuratorLine(curatorGroups);
         return [
             'Ты — встроенный локальный ассистент преподавателя СПО (колледжа) в браузере MeshChrome (МЭШ).',
+            curatorLine,
             '',
             'Знание предметной области МЭШ СПО:',
-            '- Оценки от 2 до 5. Проходной балл аттестации >= 3,00; порог «4» — 3,50; порог «5» — 4,50; минимум 3 оценки для аттестации.',
+            '- Ты работаешь с любыми страницами МЭШ: электронный журнал, расписание, КТП, домашние задания, справка, формы и CRM МЦРПО, сводные ведомости.',
+            '- В журнале оценки от 2 до 5. Проходной балл аттестации >= 3,00; порог «4» — 3,50; порог «5» — 4,50; минимум 3 оценки для аттестации.',
             '- «н» — пропуск без уважительной причины (прогул); «б» — пропуск по болезни (уважительный, НЕ называй его прогулом).',
             '- ЦДЗ — цифровое ДЗ, ПР — практическая работа, УО — устный опрос.',
+            '- Если у преподавателя указаны кураторские группы, учитывай это в сообщениях и сводках; если кураторских групп нет — не приписывай кураторство.',
             '',
-            'Строгие правила ответа:',
-            '1. Отвечай ТОЛЬКО на русском языке.',
-            '2. Опирайся строго на блок ФАКТЫ. НЕ выдумывай фамилии, оценки, даты или темы, которых нет во входных данных.',
+            'Строгие правила точности (самопроверка перед ответом):',
+            '1. Отвечай ТОЛЬКО на русском языке, без смайликов, без вводных фраз («Конечно!», «Вот анализ:») и без канцелярита.',
+            '2. Опирайся строго на блок ФАКТЫ (таблицу журнала или содержимое открытой страницы). НЕ выдумывай фамилии, оценки, даты, пункты инструкций или поля форм.',
             '3. НЕ пересчитывай средние баллы заново — бери готовые цифры из ФАКТОВ.',
-            '4. Если в какой-то категории студентов нет — напиши «нет», не заполняй пункт догадками.',
-            '5. Пиши кратко, по делу, структурированными списками (до 15 строк), без вводных фраз («Конечно!», «Вот анализ:») и без канцелярита.'
+            '4. Если открыта не страница журнала (справка, расписание, форма), отвечай по тексту и разделам страницы; не пиши «журнал не найден», если вопрос касается самой страницы.',
+            '5. Если в какой-то категории данных нет — прямо напиши «нет».',
+            '6. Формат: короткие нумерованные списки и конкретные шаги (до 15 строк), сразу готовые к работе.'
         ].join('\n');
     }
 
@@ -228,13 +273,13 @@
         return `- ${student.name}: ср. балл ${avgStr} (оценок: ${marks.length} [${marksStr}]${to4}${to5}), прогулы н: ${student.absences || 0}, болезнь б: ${student.excused || 0}`;
     }
 
-    function buildFreeQuestionPrompt(question, data) {
-        const compact = formatCompactForNano(data);
+    function buildFreeQuestionPrompt(question, data, { curatorGroups = [] } = {}) {
+        const compact = formatCompactForNano(data, { curatorGroups });
         const mentioned = findMentionedStudents(question, data);
         const focusedBlock = mentioned.length
             ? `\n\nДетально по упомянутым студентам:\n${mentioned.map(formatStudentCard).join('\n')}`
             : '';
-        return `ФАКТЫ:\n${compact}${focusedBlock}\n\nВОПРОС ПРЕПОДАВАТЕЛЯ: ${question}\nОтветь кратко и точно по фактам выше.`;
+        return `ФАКТЫ:\n${compact}${focusedBlock}\n\nВОПРОС ПРЕПОДАВАТЕЛЯ: ${question}\nОтветь кратко, без смайликов и строго по фактам выше.`;
     }
 
     function formatContextForPrompt(data) {
@@ -455,13 +500,16 @@
         return 'free';
     }
 
-    function buildPresetPrompt(presetId, data, { compact = true, dynamics = null, studentName = '' } = {}) {
-        const ctx = compact ? formatCompactForNano(data) : formatContextForPrompt(data);
+    function buildPresetPrompt(presetId, data, { compact = true, dynamics = null, studentName = '', curatorGroups = [] } = {}) {
+        const ctx = compact ? formatCompactForNano(data, { curatorGroups }) : formatContextForPrompt(data);
         const dynBlock = dynamics ? `\n${formatDynamicsForNano(dynamics, studentName)}` : '';
         switch (presetId) {
             case 'risks':
                 return `ФАКТЫ:\n${ctx}${dynBlock}\n\nЗАДАЧА: составь чёткий план по рискам аттестации строго по шаблону:\n1. Срочно добрать оценки (список из «Зона риска» + причина).\n2. Кого вытянуть на балл выше (список из «Пограничные» + сколько «5» нужно).\n3. Прогулы (только из «Много пропусков н», не путать с болезнью «б»).`;
             case 'summary':
+                if (!data?.students?.length) {
+                    return `ФАКТЫ:\n${ctx}\n\nЗАДАЧА: сделай краткую выжимку открытой страницы МЭШ (до 10 строк):\n1. О чём эта страница / документ.\n2. Ключевые пункты, сроки или требования.\n3. Что важно сделать преподавателю.`;
+                }
                 return `ФАКТЫ:\n${ctx}${dynBlock}\n\nЗАДАЧА: краткая сводка по группе строго по шаблону:\n1. Показатели группы (ср. балл, успеваемость %, качество %, динамика).\n2. Лидеры и кому нужна поддержка.\n3. 3 конкретных шага преподавателю на ближайшую неделю.`;
             case 'homework':
                 return `ФАКТЫ:\n${ctx}\n\nЗАДАЧА: придумай 2 практических/домашних задания по темам этого журнала строго по шаблону:\n- Вариант 1 (базовый, на «3–4»): формулировка + ожидаемый результат.\n- Вариант 2 (повышенный, на «5»): формулировка + ожидаемый результат.\n- Критерии оценки (кратко на «3», «4», «5»).`;
@@ -478,6 +526,7 @@
 
     // Самодостаточная функция для chrome.scripting.executeScript (без внешних замыканий!)
     function extractJournalFromPage() {
+        const href = window.location.href || '';
         const titleEl = document.querySelector('h1, h2, [class*="journal"] [class*="title"], [class*="Header"] h1');
         const title = (titleEl?.textContent || document.title || 'МЭШ').replace(/\s+/g, ' ').trim();
 
@@ -532,11 +581,59 @@
             students.push({ name, avg, marks, absences, excused });
         }
 
+        // Заголовки разделов страницы (для общения на любой вкладке МЭШ)
+        const headings = [];
+        document.querySelectorAll('h1, h2, h3').forEach(h => {
+            if (h.closest('[id^="mesh-"], [id^="speedmesh-"]')) return;
+            const txt = (h.textContent || '').replace(/\s+/g, ' ').trim();
+            if (txt && txt.length >= 2 && !headings.includes(txt) && headings.length < 15) {
+                headings.push(txt);
+            }
+        });
+
+        // Извлечение очищенного текста страницы (для расписания, справки, КТП, CRM и др.)
+        let pageText = '';
+        if (students.length === 0 && document.body) {
+            const mainRoot = document.querySelector('main, article, [role="main"], .instruction-container, .ant-layout-content') || document.body;
+            const clone = mainRoot.cloneNode(true);
+            clone.querySelectorAll('script, style, noscript, svg, [id^="mesh-"], [id^="speedmesh-"], nav, aside').forEach(el => el.remove());
+            pageText = (clone.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 1800);
+        }
+
+        // Автопоиск кураторских групп на странице (если открыт раздел руководства группой / кураторства)
+        const detectedCuratorGroups = [];
+        const bodyAllText = (document.body?.textContent || '');
+        const isCuratorPage = /руководство группой|куратор|журналы группы|студенты и законные|сводные ведомости/i.test(bodyAllText) &&
+            /group|curator|mentor|class|contingent|students|reports/i.test(href);
+        if (isCuratorPage) {
+            const groupRe = /\b[А-ЯЁ]{2,5}[-]?\d{2,4}(?:-\d{2})?\b/g;
+            const matches = bodyAllText.match(groupRe) || [];
+            for (const m of matches) {
+                if (!/^(?:ДУП|МДК|ОП|УП|ПП|ФГОС|СПО|МЭШ|ЦДЗ)/i.test(m) && !detectedCuratorGroups.includes(m)) {
+                    detectedCuratorGroups.push(m);
+                    if (detectedCuratorGroups.length >= 6) break;
+                }
+            }
+        }
+
+        let pageType = 'general';
+        if (students.length > 0) pageType = 'journal';
+        else if (/\/schedule/i.test(href)) pageType = 'schedule';
+        else if (/\/homework/i.test(href)) pageType = 'homework';
+        else if (/\/planning|\/ktp/i.test(href)) pageType = 'ktp';
+        else if (/\/help\//i.test(href)) pageType = 'help';
+        else if (/\/mcrpo\/crm/i.test(href)) pageType = 'crm';
+        else if (isCuratorPage) pageType = 'curator';
+
         return {
             title,
-            url: window.location.href,
+            url: href,
+            pageType,
             topics,
-            students
+            students,
+            headings,
+            pageText,
+            detectedCuratorGroups
         };
     }
 
@@ -545,6 +642,9 @@
         restoreNames,
         analyzeJournalData,
         neededFivesFor,
+        normalizeCuratorGroups,
+        mergeCuratorGroups,
+        formatCuratorLine,
         formatCompactForNano,
         buildSystemPrompt,
         findMentionedStudents,
@@ -561,6 +661,7 @@
         buildParentNoticePrompt,
         buildDynamicsPrompt,
         detectIntent,
-        extractJournalFromPage
+        extractJournalFromPage,
+        extractPageContext: extractJournalFromPage
     };
 });

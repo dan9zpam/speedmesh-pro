@@ -168,4 +168,20 @@ test('clearMeshSiteData clears cookies and browsingData for MESH tabs only', asy
     assert.equal(state.browsingDataCalls[0].types.cache, undefined);
     assert.equal(state.browsingDataCalls[0].types.localStorage, true);
     assert.equal(state.browsingDataCalls[1].types.cache, true);
+
+    // Автовосстановление работает один раз, повторный вызов в пределах cooldown отклоняется
+    const auto1 = await new Promise(resolve => {
+        state.events.message({ action: 'clearMeshSiteData', auto: true }, {
+            id: 'test', tab: { url: 'https://school.mos.ru/spo/teacher/account/desktop' }
+        }, resolve);
+    });
+    assert.equal(auto1.ok, true);
+
+    const auto2 = await new Promise(resolve => {
+        state.events.message({ action: 'clearMeshSiteData', auto: true }, {
+            id: 'test', tab: { url: 'https://school.mos.ru/spo/teacher/account/desktop' }
+        }, resolve);
+    });
+    assert.equal(auto2.ok, false);
+    assert.equal(auto2.throttled, true);
 });

@@ -1,6 +1,7 @@
 // Separate local settings: cookie cleanup is specific to this browser.
 const CLEANUP_ALARM = 'mesh-cookie-cleanup';
 const SETTINGS_KEY = 'meshCookieCleanup';
+const AUTO_RECOVERY_COOLDOWN_MS = 90000;
 const ALLOWED_HOURS = [0, 1, 6, 12, 24, 168];
 const MESH_DOMAINS = ['school.mos.ru', 'dnevnik.mos.ru'];
 const MESH_ORIGINS = ['https://school.mos.ru', 'https://dnevnik.mos.ru'];
@@ -18,7 +19,8 @@ async function getSettings() {
         hours: ALLOWED_HOURS.includes(stored?.hours) ? stored.hours : 24,
         nextAt: stored?.nextAt || null,
         last: stored?.last || null,
-        deferred: stored?.deferred === true
+        deferred: stored?.deferred === true,
+        lastAutoRecoveryAt: stored?.lastAutoRecoveryAt || null
     };
 }
 
@@ -166,7 +168,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     const isMeshTab = isMeshUrl(sender.tab?.url || sender.url);
     if (message?.action === 'clearMeshSiteData' && isMeshTab) {
         serial(async () => {
-            const settings = await clearCookies(await getSettings(), { includeHttpCache: true });
+            const current = await getSettings();
+            if (message.auto === true && current.lastAutoRecoveryAt && (Date.now() - current.lastAutoRecoveryAt) < AUTO_RECOVERY_COOLDOWN_MS) {
+                return { ok: false, throttled: true, ...current };
+            }
+            const settings = await clearCookies(current, { includeHttpCache: true });
+            if (message.auto === true) {
+                settings.lastAutoRecoveryAt = Date.now();
+                await saveSettings(settings);
+            }
             return { ok: true, ...settings };
         }).then(sendResponse, error => sendResponse({ ok: false, error: error.message }));
         return true;

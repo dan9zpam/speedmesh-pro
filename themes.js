@@ -89,6 +89,14 @@
             --mesh-sticky-header-bg: ${p.canvas};
             --bs-body-bg: ${p.canvas};
             --bs-body-color: ${p.text};
+            --bs-secondary-bg: ${p.surface};
+            --bs-tertiary-bg: ${p.elevated};
+            --bs-card-bg: ${p.surface};
+            --bs-border-color: ${p.border};
+            --bs-emphasis-color: ${p.text};
+            --bs-heading-color: ${p.text};
+            --bs-link-color: ${p.accent};
+            --bs-link-hover-color: ${p.accentHover};
             --LM-layer-background: ${p.canvas};
             --LM-layer-1: ${p.surface};
             --LM-layer-1-alt: ${p.elevated};
@@ -132,8 +140,25 @@
             color: ${p.text} !important;
             border-color: ${p.border} !important;
         }
-        .bg-white, .bg-light, .bg-body {
+        .bg-white, .bg-light, .bg-body,
+        .card, .card-body, .card-header, .card-footer,
+        .list-group-item, .accordion-item, .accordion-button,
+        .modal-content, .dropdown-menu, .offcanvas,
+        .table, .table > :not(caption) > * > * {
             background-color: ${p.surface} !important;
+            color: ${p.text} !important;
+            border-color: ${p.border} !important;
+        }
+        .text-dark, .text-black, .link-dark, .text-body {
+            color: ${p.text} !important;
+        }
+        .btn-light, .btn-outline-dark {
+            background-color: ${p.elevated} !important;
+            color: ${p.text} !important;
+            border-color: ${p.border} !important;
+        }
+        .form-control, .form-select {
+            background-color: ${p.canvas} !important;
             color: ${p.text} !important;
             border-color: ${p.border} !important;
         }
@@ -994,10 +1019,17 @@
         }
     });
 
-    // Жесткий фикс: следим, чтобы React не удалил наши стили
+    // Жесткий фикс: следим, чтобы React/SPA не удалил наши стили и не перекрыл их новыми таблицами
     document.addEventListener('SpeedmeshDOMReady', () => {
-        if (document.body && !document.getElementById('mesh-theme-preset-styles')) {
+        if (!document.body) return;
+        const styleEl = document.getElementById('mesh-theme-preset-styles');
+        if (!styleEl) {
             chrome.storage.sync.get(['activeTheme'], (data) => applyTheme(data.activeTheme || 'default'));
+            return;
+        }
+        const styleParent = document.head || document.documentElement;
+        if (THEMES[currentThemeKey]?.adaptive && styleParent && styleParent.lastElementChild !== styleEl) {
+            styleParent.appendChild(styleEl);
         }
     });
 })();

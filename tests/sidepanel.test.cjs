@@ -193,3 +193,40 @@ test('snapshots, group and per-student dynamics, parent notices, grade distribut
     assert.equal(bridge.detectIntent('Покажи динамику группы'), 'dynamics');
     assert.equal(bridge.detectIntent('Сделай сводку'), 'summary');
 });
+
+test('full-page extraction on non-journal MESH pages and curator groups (0, 1, multiple)', () => {
+    assert.equal(bridge.formatCuratorLine([]), 'Кураторские группы преподавателя: нет.');
+    assert.equal(bridge.formatCuratorLine(['ИСП2311']), 'Кураторская группа преподавателя: ИСП2311.');
+    assert.equal(
+        bridge.formatCuratorLine(['ИСП2311', 'РУ1111-26', 'исп2311']),
+        'Кураторские группы преподавателя (2): ИСП2311, РУ1111-26.'
+    );
+
+    const dom = new JSDOM(`<!DOCTYPE html><html><head><title>Справка МЭШ</title></head><body>
+        <main>
+            <h1>Работа с ведомостью по промежуточной аттестации</h1>
+            <h2>Как создать ведомость</h2>
+            <p>В разделе Промежуточная аттестация преподаватель СПО может создать ведомость.</p>
+        </main>
+    </body></html>`, { url: 'https://school.mos.ru/help/instructions/journal-spo/spo-year/certification-SPO/' });
+
+    const prevDoc = global.document;
+    const prevWin = global.window;
+    global.document = dom.window.document;
+    global.window = dom.window;
+    try {
+        const ctx = bridge.extractPageContext();
+        assert.equal(ctx.pageType, 'help');
+        assert.equal(ctx.students.length, 0);
+        assert.deepEqual(ctx.headings, ['Работа с ведомостью по промежуточной аттестации', 'Как создать ведомость']);
+        assert.ok(ctx.pageText.includes('Промежуточная аттестация'));
+
+        const prompt = bridge.buildFreeQuestionPrompt('Как создать ведомость?', ctx, { curatorGroups: ['ИСП2311'] });
+        assert.ok(prompt.includes('Кураторская группа преподавателя: ИСП2311.'));
+        assert.ok(prompt.includes('Содержимое страницы:'));
+    } finally {
+        global.document = prevDoc;
+        global.window = prevWin;
+        dom.window.close();
+    }
+});
