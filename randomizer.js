@@ -35,7 +35,7 @@
 
     function syncVisibility() {
         const btn = document.getElementById('mesh-randomizer-btn');
-        const isJournal = window.location.href.includes('journal');
+        const isJournal = window.location.href.includes('journal') && !window.location.href.includes('/mentor/');
 
         if (isEnabled && isJournal) {
             if (!btn) initRandomizer();
