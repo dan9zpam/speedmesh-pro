@@ -147,3 +147,49 @@ test('analyzeJournalData, formatCompactForNano and buildFreeQuestionPrompt enric
     assert.ok(freePrompt.includes('Бирюков Александр: ср. балл 4,40'));
     assert.ok(freePrompt.includes('до 4.5 нужно 1×«5»'));
 });
+
+test('snapshots, group and per-student dynamics, parent notices, grade distribution and intent detection', () => {
+    const day1 = {
+        title: 'Журнал ДУП.02 / РУ1111-26',
+        url: 'https://school.mos.ru/spo/teacher/study-process/journal/my/566120',
+        students: [
+            { name: 'Анискин Никита', avg: '4,20', marks: [4, 4, 4, 5], absences: 0, excused: 0 },
+            { name: 'Коломиец Тимофей', avg: '3,40', marks: [3, 4, 3, 3], absences: 2, excused: 0 }
+        ]
+    };
+    const day2 = {
+        title: 'Журнал ДУП.02 / РУ1111-26',
+        url: 'https://school.mos.ru/spo/teacher/study-process/journal/my/566120',
+        students: [
+            { name: 'Анискин Никита', avg: '4,60', marks: [4, 4, 4, 5, 5, 5], absences: 0, excused: 0 },
+            { name: 'Коломиец Тимофей', avg: '2,90', marks: [3, 4, 3, 3, 2, 2], absences: 5, excused: 0 }
+        ]
+    };
+
+    const snap1 = bridge.createSnapshot(day1, Date.parse('2026-11-20T10:00:00Z'));
+    const snap2 = bridge.createSnapshot(day2, Date.parse('2026-11-27T10:00:00Z'));
+    let history = bridge.mergeSnapshotHistory([], snap1);
+    history = bridge.mergeSnapshotHistory(history, snap2);
+    assert.equal(history.length, 2);
+
+    const dynamics = bridge.computeDynamics(day2, history);
+    assert.equal(dynamics.hasBaseline, true);
+    assert.equal(dynamics.improved.length, 1);
+    assert.equal(dynamics.improved[0].name, 'Анискин Никита');
+    assert.equal(dynamics.declined.length, 1);
+    assert.equal(dynamics.declined[0].name, 'Коломиец Тимофей');
+    assert.equal(dynamics.newAbsences.length, 1);
+    assert.equal(dynamics.newAbsences[0].deltaAbsences, 3);
+
+    const dist = bridge.getGradeDistribution(day2);
+    assert.deepEqual(dist, { five: 1, four: 0, three: 0, two: 1, none: 0 });
+
+    const parentPrompt = bridge.buildParentNoticePrompt(day2, 'Коломиец Тимофей', dynamics);
+    assert.ok(parentPrompt.includes('уведомление для родителей студента Коломиец Тимофей'));
+    assert.ok(parentPrompt.includes('прогулы н: 5'));
+
+    assert.equal(bridge.detectIntent('Построй график успеваемости'), 'chart');
+    assert.equal(bridge.detectIntent('Напиши уведомление родителям Коломийца'), 'parent');
+    assert.equal(bridge.detectIntent('Покажи динамику группы'), 'dynamics');
+    assert.equal(bridge.detectIntent('Сделай сводку'), 'summary');
+});

@@ -1,8 +1,9 @@
 // ==========================================
-// ✨ MeshChrome Side Panel (100% Local Gemini Nano + MESH Analytics)
+// ✨ MeshChrome Side Panel (100% Local Gemini Nano + Dynamics + Charts)
 // ==========================================
 document.addEventListener('DOMContentLoaded', () => {
     const bridge = window.MeshChromeBridge;
+    const SNAPSHOTS_KEY = 'meshChromeSnapshots';
 
     const setupBox = document.getElementById('setup-box');
     const toggleSetupBtn = document.getElementById('toggle-setup');
@@ -16,12 +17,15 @@ document.addEventListener('DOMContentLoaded', () => {
     const stQual = document.getElementById('st-qual');
     const stRisk = document.getElementById('st-risk');
     const stBorder = document.getElementById('st-border');
-    const presetButtons = Array.from(document.querySelectorAll('.preset-btn'));
+    const studentSelect = document.getElementById('student-select');
+    const chartBtn = document.getElementById('chart-btn');
+    const presetButtons = Array.from(document.querySelectorAll('.preset-btn[data-preset]'));
     const messagesEl = document.getElementById('messages');
     const promptInput = document.getElementById('prompt-input');
     const sendBtn = document.getElementById('send-btn');
 
     let rawContext = null;
+    let currentDynamics = null;
     let isBusy = false;
     let nanoSession = null;
     let chatHistory = [];
@@ -98,7 +102,7 @@ document.addEventListener('DOMContentLoaded', () => {
         destroyNanoSession();
         chatHistory = [];
         messagesEl.innerHTML = '';
-        appendMessage('assistant', 'Чат очищен. Контекст журнала сохранён — можно задать новый вопрос.');
+        appendMessage('assistant', 'Чат очищен. Контекст журнала и история динамики сохранены.');
     });
 
     function appendMessage(role, text, isError = false) {
@@ -138,20 +142,50 @@ document.addEventListener('DOMContentLoaded', () => {
         isBusy = next;
         sendBtn.disabled = next;
         scanBtn.disabled = next;
+        chartBtn.disabled = next;
         presetButtons.forEach(b => { b.disabled = next; });
     }
 
-    function renderQuickStats(data) {
+    function populateStudentSelect(data) {
+        const prev = studentSelect.value;
+        studentSelect.innerHTML = '<option value="">👥 Вся группа</option>';
+        const students = Array.isArray(data?.students) ? data.students : [];
+        for (const s of students) {
+            const opt = document.createElement('option');
+            opt.value = s.name;
+            opt.textContent = `👤 ${s.name}${s.avg ? ` (${s.avg})` : ''}`;
+            studentSelect.appendChild(opt);
+        }
+        if (prev && students.some(s => s.name === prev)) {
+            studentSelect.value = prev;
+        }
+    }
+
+    function renderQuickStats(data, dynamics) {
         if (!data || !Array.isArray(data.students) || data.students.length === 0) {
             quickStatsEl.classList.remove('visible');
             return;
         }
         const stats = bridge.analyzeJournalData(data);
-        stAvg.textContent = stats.groupAvg !== null ? stats.groupAvg.toFixed(2).replace('.', ',') : '—';
+        const deltaStr = (dynamics?.deltaGroupAvg !== null && dynamics?.deltaGroupAvg !== undefined && dynamics.deltaGroupAvg !== 0)
+            ? ` (${dynamics.deltaGroupAvg > 0 ? '+' : ''}${dynamics.deltaGroupAvg.toFixed(2).replace('.', ',')})`
+            : '';
+        stAvg.textContent = (stats.groupAvg !== null ? stats.groupAvg.toFixed(2).replace('.', ',') : '—') + deltaStr;
         stQual.textContent = `${stats.qualityPct}%`;
         stRisk.textContent = String(stats.atRisk.length);
         stBorder.textContent = String(stats.borderline.length);
         quickStatsEl.classList.add('visible');
+    }
+
+    async function updateSnapshotsAndDynamics(data) {
+        const key = bridge.getJournalKey(data.url, data.title);
+        const stored = (await chrome.storage.local.get([SNAPSHOTS_KEY]))?.[SNAPSHOTS_KEY] || {};
+        const prevHistory = Array.isArray(stored[key]) ? stored[key] : [];
+        const snapshot = bridge.createSnapshot(data);
+        const nextHistory = bridge.mergeSnapshotHistory(prevHistory, snapshot, 15);
+        stored[key] = nextHistory;
+        await chrome.storage.local.set({ [SNAPSHOTS_KEY]: stored });
+        return bridge.computeDynamics(data, nextHistory);
     }
 
     async function scanActiveTab() {
@@ -170,10 +204,13 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!rawContext) throw new Error('Не удалось прочитать данные страницы.');
             destroyNanoSession();
             chatHistory = [];
+            currentDynamics = await updateSnapshotsAndDynamics(rawContext);
+            populateStudentSelect(rawContext);
             const count = rawContext.students?.length || 0;
             const topicsCount = rawContext.topics?.length || 0;
-            contextStatus.textContent = `${rawContext.title} · Студентов: ${count} · Тем: ${topicsCount}`;
-            renderQuickStats(rawContext);
+            const snaps = currentDynamics?.snapshotsCount || 1;
+            contextStatus.textContent = `${rawContext.title} · Студентов: ${count} · Тем: ${topicsCount} · Снимков: ${snaps}`;
+            renderQuickStats(rawContext, currentDynamics);
         } catch (err) {
             contextStatus.textContent = 'Ошибка чтения: ' + err.message;
         } finally {
@@ -183,8 +220,147 @@ document.addEventListener('DOMContentLoaded', () => {
 
     scanBtn.addEventListener('click', scanActiveTab);
 
+    function createSvgEl(tag, attrs = {}) {
+        const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+        for (const [k, v] of Object.entries(attrs)) {
+            el.setAttribute(k, String(v));
+        }
+        return el;
+    }
+
+    function renderGroupChartSvg(data, dynamics) {
+        const dist = bridge.getGradeDistribution(data);
+        const bars = [
+            { label: '«5»', count: dist.five, color: '#3fb950' },
+            { label: '«4»', count: dist.four, color: '#58a6ff' },
+            { label: '«3»', count: dist.three, color: '#f59e0b' },
+            { label: '«2»', count: dist.two, color: '#f85149' },
+            { label: 'н/а', count: dist.none, color: '#8b949e' }
+        ];
+        const maxCount = Math.max(1, ...bars.map(b => b.count));
+        const hasSeries = dynamics?.series && dynamics.series.filter(s => s.groupAvg !== null).length >= 2;
+        const height = hasSeries ? 220 : 125;
+        const svg = createSvgEl('svg', { viewBox: `0 0 300 ${height}` });
+
+        // 1. Столбчатая диаграмма распределения
+        bars.forEach((b, i) => {
+            const x = 16 + i * 56;
+            const barH = Math.round((b.count / maxCount) * 72);
+            const y = 92 - barH;
+            svg.appendChild(createSvgEl('rect', { x, y, width: 38, height: Math.max(barH, 2), rx: 4, fill: b.color }));
+            const valText = createSvgEl('text', { x: x + 19, y: y - 5, 'text-anchor': 'middle', fill: 'currentColor', 'font-size': 11, 'font-weight': 700 });
+            valText.textContent = String(b.count);
+            svg.appendChild(valText);
+            const lblText = createSvgEl('text', { x: x + 19, y: 110, 'text-anchor': 'middle', fill: '#8b949e', 'font-size': 10 });
+            lblText.textContent = b.label;
+            svg.appendChild(lblText);
+        });
+
+        // 2. Линия динамики среднего балла по снимкам
+        if (hasSeries) {
+            const pts = dynamics.series.filter(s => s.groupAvg !== null);
+            const title = createSvgEl('text', { x: 12, y: 132, fill: '#8b949e', 'font-size': 10 });
+            title.textContent = `Динамика среднего балла (${pts.length} снимков)`;
+            svg.appendChild(title);
+
+            const coords = pts.map((p, idx) => {
+                const x = 20 + (idx / Math.max(1, pts.length - 1)) * 260;
+                const y = 200 - ((Math.min(5, Math.max(2, p.groupAvg)) - 2) / 3) * 55;
+                return { x, y, val: p.groupAvg, day: p.day.slice(5) };
+            });
+            const poly = createSvgEl('polyline', {
+                fill: 'none',
+                stroke: '#58a6ff',
+                'stroke-width': 2.5,
+                points: coords.map(c => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ')
+            });
+            svg.appendChild(poly);
+            coords.forEach(c => {
+                svg.appendChild(createSvgEl('circle', { cx: c.x, cy: c.y, r: 3.5, fill: '#3fb950' }));
+                const t = createSvgEl('text', { x: c.x, y: 214, 'text-anchor': 'middle', fill: '#8b949e', 'font-size': 9 });
+                t.textContent = c.day;
+                svg.appendChild(t);
+            });
+        }
+        return svg;
+    }
+
+    function renderStudentChartSvg(student) {
+        const marks = Array.isArray(student.marks) ? student.marks : [];
+        const svg = createSvgEl('svg', { viewBox: '0 0 300 135' });
+        // Ориентиры 3.0 и 4.5
+        [5, 4, 3, 2].forEach(g => {
+            const y = 108 - ((g - 2) / 3) * 84;
+            svg.appendChild(createSvgEl('line', { x1: 24, y1: y, x2: 288, y2: y, stroke: '#30363d', 'stroke-dasharray': '3,3' }));
+            const lbl = createSvgEl('text', { x: 10, y: y + 3, fill: '#8b949e', 'font-size': 10 });
+            lbl.textContent = String(g);
+            svg.appendChild(lbl);
+        });
+        if (marks.length === 0) {
+            const empty = createSvgEl('text', { x: 150, y: 70, 'text-anchor': 'middle', fill: '#8b949e', 'font-size': 11 });
+            empty.textContent = 'Оценок пока нет';
+            svg.appendChild(empty);
+            return svg;
+        }
+        const coords = marks.map((m, idx) => {
+            const x = marks.length === 1 ? 156 : 30 + (idx / (marks.length - 1)) * 252;
+            const y = 108 - ((Math.min(5, Math.max(2, m)) - 2) / 3) * 84;
+            return { x, y, m };
+        });
+        if (coords.length >= 2) {
+            svg.appendChild(createSvgEl('polyline', {
+                fill: 'none',
+                stroke: '#58a6ff',
+                'stroke-width': 2.5,
+                points: coords.map(c => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ')
+            }));
+        }
+        coords.forEach(c => {
+            const color = c.m >= 5 ? '#3fb950' : c.m === 4 ? '#58a6ff' : c.m === 3 ? '#f59e0b' : '#f85149';
+            svg.appendChild(createSvgEl('circle', { cx: c.x, cy: c.y, r: 4, fill: color }));
+        });
+        const caption = createSvgEl('text', { x: 156, y: 128, 'text-anchor': 'middle', fill: '#8b949e', 'font-size': 10 });
+        caption.textContent = `Оценки по порядку (${marks.length} шт.)`;
+        svg.appendChild(caption);
+        return svg;
+    }
+
+    async function renderChartCard(studentName = '') {
+        if (!rawContext) {
+            await scanActiveTab();
+        }
+        if (!rawContext) return;
+        const box = document.createElement('div');
+        box.className = 'msg chart-card';
+
+        const meta = document.createElement('div');
+        meta.className = 'msg-meta';
+        const label = document.createElement('span');
+        const target = studentName
+            ? (rawContext.students || []).find(s => s.name === studentName)
+            : null;
+        label.textContent = target ? `📊 График: ${target.name}` : `📊 График успеваемости группы`;
+        meta.appendChild(label);
+        box.appendChild(meta);
+
+        box.appendChild(target ? renderStudentChartSvg(target) : renderGroupChartSvg(rawContext, currentDynamics));
+
+        const note = document.createElement('div');
+        note.className = 'chart-note';
+        note.textContent = target
+            ? `${bridge.formatStudentCard(target)}\n${bridge.formatDynamicsForNano(currentDynamics, target.name)}`
+            : bridge.formatDynamicsForNano(currentDynamics);
+        box.appendChild(note);
+
+        messagesEl.appendChild(box);
+        messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    chartBtn.addEventListener('click', () => {
+        renderChartCard(studentSelect.value);
+    });
+
     async function ensureNanoSession(onProgress) {
-        // Если контекст текущей сессии заполнен > 75%, пересоздаём чистую сессию
         if (nanoSession && typeof nanoSession.inputUsage === 'number' && typeof nanoSession.inputQuota === 'number') {
             if (nanoSession.inputQuota > 0 && (nanoSession.inputUsage / nanoSession.inputQuota) > 0.75) {
                 destroyNanoSession();
@@ -252,10 +428,11 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!rawContext) {
             await scanActiveTab();
         }
+        if (!rawContext) return;
         const historyBlock = chatHistory.length > 0
-            ? 'Предыдущий обмен:\n' + chatHistory.slice(-2).map(h => `В: ${h.q}\nО: ${h.a.slice(0, 260)}`).join('\n') + '\n\n'
+            ? 'Предыдущий обмен:\n' + chatHistory.slice(-2).map(h => `В: ${h.q}\nО: ${h.a.slice(0, 240)}`).join('\n') + '\n\n'
             : '';
-        const finalPrompt = historyBlock + promptBuilder(rawContext);
+        const finalPrompt = historyBlock + promptBuilder(rawContext, currentDynamics);
 
         appendMessage('user', userLabel);
         const placeholder = appendMessage('assistant', 'Gemini Nano анализирует локально...');
@@ -278,14 +455,42 @@ document.addEventListener('DOMContentLoaded', () => {
     presetButtons.forEach(btn => {
         btn.addEventListener('click', () => {
             const preset = btn.dataset.preset;
-            runPrompt(btn.textContent.trim(), (data) => bridge.buildPresetPrompt(preset, data, { compact: true }));
+            const selectedStudent = studentSelect.value;
+            const label = selectedStudent ? `${btn.textContent.trim()} (${selectedStudent})` : btn.textContent.trim();
+            runPrompt(label, (data, dynamics) => bridge.buildPresetPrompt(preset, data, {
+                compact: true,
+                dynamics,
+                studentName: selectedStudent
+            }));
         });
     });
 
-    function handleSend() {
+    async function handleSend() {
         const text = promptInput.value.trim();
         if (!text) return;
         promptInput.value = '';
+        if (!rawContext) {
+            await scanActiveTab();
+        }
+        if (!rawContext) return;
+
+        const intent = bridge.detectIntent(text);
+        const mentioned = bridge.findMentionedStudents(text, rawContext);
+        const focusedStudent = mentioned[0]?.name || studentSelect.value || '';
+
+        if (intent === 'chart') {
+            appendMessage('user', text);
+            await renderChartCard(focusedStudent);
+            return;
+        }
+        if (intent === 'parent' || intent === 'dynamics' || intent === 'summary' || intent === 'risks' || intent === 'homework') {
+            runPrompt(text, (data, dynamics) => bridge.buildPresetPrompt(intent, data, {
+                compact: true,
+                dynamics,
+                studentName: focusedStudent
+            }));
+            return;
+        }
         runPrompt(text, (data) => bridge.buildFreeQuestionPrompt(text, data));
     }
 

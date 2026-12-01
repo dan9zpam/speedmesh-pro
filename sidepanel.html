@@ -149,7 +149,7 @@
         .stat-lbl { font-size: 10px; color: var(--muted); margin-top: 2px; }
         .presets {
             display: grid;
-            grid-template-columns: 1fr 1fr;
+            grid-template-columns: 1fr 1fr 1fr;
             gap: 6px;
         }
         .preset-btn {
@@ -157,14 +157,27 @@
             color: var(--text);
             border: 1px solid var(--border);
             border-radius: 8px;
-            padding: 7px 8px;
+            padding: 7px 6px;
             font-size: 11px;
             font-weight: 600;
             cursor: pointer;
-            text-align: left;
+            text-align: center;
         }
         .preset-btn:hover { border-color: var(--accent); }
         .preset-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+        .student-select {
+            width: 100%;
+            background: var(--bg);
+            color: var(--text);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 6px 8px;
+            font-size: 12px;
+            outline: none;
+        }
+        .student-select:focus { border-color: var(--accent); }
+        .chart-card svg { width: 100%; height: auto; display: block; margin-top: 6px; }
+        .chart-note { font-size: 11px; color: var(--muted); margin-top: 6px; line-height: 1.4; }
         #messages {
             flex: 1;
             overflow-y: auto;
@@ -271,11 +284,16 @@
             <div class="stat-chip"><div class="stat-val" id="st-border">0</div><div class="stat-lbl">Погранич.</div></div>
         </div>
         <div class="privacy-line">🔒 100% локально (Gemini Nano) — данные не покидают ПК</div>
+        <select id="student-select" class="student-select" title="Выбор фокуса: вся группа или конкретный студент">
+            <option value="">👥 Вся группа</option>
+        </select>
         <div class="presets">
-            <button class="preset-btn" data-preset="risks">⚠️ Риски аттестации</button>
-            <button class="preset-btn" data-preset="summary">📋 Сводка по группе</button>
-            <button class="preset-btn" data-preset="homework">📝 Идеи ДЗ / ПР</button>
-            <button class="preset-btn" data-preset="curator">✉️ Письмо куратору</button>
+            <button class="preset-btn" data-preset="summary">📋 Сводка</button>
+            <button class="preset-btn" data-preset="dynamics">📈 Динамика</button>
+            <button class="preset-btn" data-preset="parent">👨‍👩‍👧 Родителям</button>
+            <button class="preset-btn" id="chart-btn" type="button">📊 График</button>
+            <button class="preset-btn" data-preset="risks">⚠️ Риски</button>
+            <button class="preset-btn" data-preset="homework">📝 Идеи ДЗ</button>
         </div>
     </div>
 
