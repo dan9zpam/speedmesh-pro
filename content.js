@@ -35,6 +35,10 @@ let initInterval = setInterval(() => {
             globalObserver.disconnect();
             try {
                 if (!isRobotActive) {
+                    if (window.location.href.includes('/journal') && isAbsenceModeActive()) {
+                        removePhantomsAndPanel();
+                        return;
+                    }
                     runCoreLogic();
                     colorizeAverageGrades();
                     document.dispatchEvent(new CustomEvent('SpeedmeshDOMReady'));
@@ -253,8 +257,9 @@ function clearColoredAverageGrades() {
 function colorizeAverageGrades() {
     if (!extSettings.highlightGrades || !location.pathname.includes('/journal')) return;
     document.querySelectorAll('td, [role="cell"], [role="gridcell"]').forEach(cell => {
-        const text = cell.innerText.trim();
-        if (/^[2-5][.,]\d{1,2}$/.test(text) && !cell.dataset.meshColored) {
+        if (cell.dataset.meshColored) return;
+        const text = (cell.textContent || '').trim();
+        if (/^[2-5][.,]\d{1,2}$/.test(text)) {
             let fAvg = parseFloat(text.replace(',', '.'));
             let color = '#c0392b'; 
             if (fAvg >= 4.5) color = '#27ae60'; else if (fAvg >= 3.5) color = '#3498db'; else if (fAvg >= 2.5) color = '#f39c12'; 
@@ -448,7 +453,7 @@ let absenceClickSyncTimer = null;
 let absenceClickSyncTimerLate = null;
 function scheduleAbsenceModeSync(e) {
     if (!window.location.href.includes('/journal')) return;
-    if (e?.target?.closest?.('.mesh-phantom-grade, #mesh-task-center, #mesh-bottom-dock')) return;
+    if (e?.target?.closest?.('table, td, [role="gridcell"], [data-test-component*="markCell"], .mesh-phantom-grade, #mesh-task-center, #mesh-bottom-dock')) return;
     if (absenceClickSyncTimer) clearTimeout(absenceClickSyncTimer);
     if (absenceClickSyncTimerLate) clearTimeout(absenceClickSyncTimerLate);
     absenceClickSyncTimer = setTimeout(() => {

@@ -107,13 +107,14 @@
     function hideTooltip() { if (tooltip) tooltip.style.opacity = '0'; }
 
     function attachListeners() {
+        if (!location.pathname.includes('/journal')) return;
         createTooltip();
-        const cells = document.querySelectorAll('span, div, td');
+        const cells = document.querySelectorAll('td');
         
         cells.forEach(cell => {
             if (cell.dataset.calcAttached) return;
             
-            let text = cell.innerText.trim();
+            let text = (cell.textContent || '').trim();
             // Ищем ячейку со средним баллом (формат 4.50)
             if (/^\d[.,]\d{2}$/.test(text) && cell.closest('tr')) { 
                 cell.dataset.calcAttached = "true";
