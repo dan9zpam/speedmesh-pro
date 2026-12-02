@@ -742,6 +742,64 @@ test('Liquid Glass bottom hub toggles without sidePanel, edits/reorders/adds cus
     assert.match(popupHtml, /data-tab="appearance"/);
     assert.match(popupHtml, /data-tab="tools"/);
     assert.ok(!popupHtml.includes('data-profile='));
+    assert.match(popupHtml, /id="aiMemoryList"/);
+    assert.match(popupHtml, /id="aiMemoryInput"/);
+    assert.match(popupHtml, /id="aiMemoryAddBtn"/);
+    assert.match(popupHtml, /id="aiMemoryClearBtn"/);
 
     dom.window.close();
+});
+
+test('Nano few-shot calibration, memory commands, response sanitizer and deterministic journal solver work accurately', () => {
+    // 1. Memory commands
+    assert.deepEqual(bridge.parseMemoryCommand('Запомни: тон писем родителям мягкий'), {
+        action: 'add',
+        text: 'тон писем родителям мягкий'
+    });
+    assert.deepEqual(bridge.parseMemoryCommand('Забудь про мягкий'), {
+        action: 'remove',
+        query: 'про мягкий'
+    });
+    assert.deepEqual(bridge.parseMemoryCommand('Что ты помнишь?'), { action: 'list' });
+    assert.equal(bridge.parseMemoryCommand('Кто отличники?'), null);
+
+    // 2. Few-shot initialPrompts include memory block and 2 calibration pairs
+    const prompts = bridge.buildNanoInitialPrompts(['ИС-21'], [{ text: 'Подпись: с уважением, преподаватель' }]);
+    assert.equal(prompts.length, 5);
+    assert.equal(prompts[0].role, 'system');
+    assert.match(prompts[0].content, /ПАМЯТЬ ПРЕПОДАВАТЕЛЯ/);
+    assert.match(prompts[0].content, /Подпись: с уважением, преподаватель/);
+    assert.equal(prompts[1].role, 'user');
+    assert.equal(prompts[2].role, 'assistant');
+
+    // 3. Response sanitizer strips boilerplate and fixes glued markdown
+    const cleaned = bridge.cleanNanoResponse('Конечно! Вот ваш ответ: Итог готов### Список- **Иванов**: 5');
+    assert.ok(!cleaned.startsWith('Конечно'));
+    assert.match(cleaned, /### Список/);
+
+    // 4. Deterministic solver gives instant exact math and does not hijack generative tasks
+    const journal = {
+        title: 'ОП.05 / ИС-21',
+        students: [
+            { name: 'Иванов Иван', avg: '4,80', marks: [5, 5, 5, 4, 5], absences: 0, excused: 1 },
+            { name: 'Петров Пётр', avg: '3,00', marks: [3, 3, 3], absences: 5, excused: 2 }
+        ]
+    };
+    const stAns = bridge.tryAnswerDeterministicQuery('Что нужно Петрову до 4?', journal);
+    assert.equal(stAns.matched, true);
+    assert.match(stAns.answer, /Петров Пётр/);
+    assert.match(stAns.answer, /3,00/);
+    assert.match(stAns.answer, /До «4»/);
+
+    const leadAns = bridge.tryAnswerDeterministicQuery('Кто отличники?', journal);
+    assert.equal(leadAns.matched, true);
+    assert.match(leadAns.answer, /Иванов Иван/);
+
+    const absAns = bridge.tryAnswerDeterministicQuery('Кто прогуливает?', journal);
+    assert.equal(absAns.matched, true);
+    assert.match(absAns.answer, /Петров Пётр/);
+    assert.ok(!absAns.answer.includes('Иванов Иван'));
+
+    // Must not hijack generative prompt
+    assert.equal(bridge.tryAnswerDeterministicQuery('Напиши характеристику на Петрова', journal), null);
 });

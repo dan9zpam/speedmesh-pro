@@ -61,6 +61,10 @@
  .btn-danger { background: rgba(239, 68, 68, 0.14); border: 1px solid rgba(239, 68, 68, 0.35); color: #ef4444; width: 100%; padding: 8px; border-radius: 8px; cursor: pointer; font-size: 11px; font-weight: 600; margin-top: 6px; }
  .btn-danger:hover { background: rgba(239, 68, 68, 0.24); }
  .hint-box { font-size: 11px; color: var(--text-muted); background: var(--bg-card); border: 1px dashed var(--border); border-radius: 9px; padding: 8px 10px; line-height: 1.4; }
+ .memory-list { display: flex; flex-direction: column; gap: 5px; max-height: 140px; overflow-y: auto; margin-top: 4px; }
+ .memory-item { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; padding: 6px 8px; border-radius: 8px; background: var(--input-bg); border: 1px solid var(--border); font-size: 11px; line-height: 1.35; }
+ .memory-del { background: transparent; border: none; color: var(--text-muted); cursor: pointer; font-size: 13px; line-height: 1; padding: 0 3px; flex-shrink: 0; }
+ .memory-del:hover { color: #ef4444; }
  .footer { text-align: center; font-size: 10px; color: var(--text-muted); padding: 8px 10px; border-top: 1px solid var(--border); background: var(--header-bg); }
  #toast { position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%) translateY(20px); background: var(--gradient-start); color: #fff; padding: 6px 14px; border-radius: 999px; font-size: 11px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity 0.2s, transform 0.2s; z-index: 99; }
  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
@@ -214,6 +218,23 @@
 
   <!-- TAB 3: ИНСТРУМЕНТЫ -->
   <div class="tab-panel" data-panel="tools">
+   <div class="section-title">Память Gemini Nano</div>
+   <div class="card" style="--accent: #8b5cf6;">
+    <div class="card-header">
+     <div>
+      <div class="card-title">Сохранённые правила и заметки</div>
+      <div class="card-desc">Хранятся локально на ПК. Можно добавлять в чате фразой «Запомни: ...»</div>
+     </div>
+     <span id="aiMemoryCount" class="version-badge">0</span>
+    </div>
+    <div id="aiMemoryList" class="memory-list"></div>
+    <div class="input-group" style="flex-direction:row; align-items:center; margin-top:6px;">
+     <input type="text" id="aiMemoryInput" class="premium-input" maxlength="240" placeholder="Новое правило или заметка..." style="flex:1;">
+     <button type="button" id="aiMemoryAddBtn" class="top-btn" style="flex:0 0 auto;">Добавить</button>
+    </div>
+    <button type="button" id="aiMemoryClearBtn" class="btn-danger" style="display:none; margin-top:4px;">Очистить память</button>
+   </div>
+
    <div class="section-title">Кураторство и посещаемость</div>
    <div class="card" style="--accent: #f59e0b;">
     <div class="card-header">

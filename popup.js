@@ -283,6 +283,90 @@ document.addEventListener('DOMContentLoaded', () => {
         btn.addEventListener('click', () => activateTab(btn.dataset.tab));
     });
 
+    // Просмотр и редактирование локальной памяти Gemini Nano
+    const AI_MEMORY_KEY = 'meshAiMemory';
+    const aiMemoryList = document.getElementById('aiMemoryList');
+    const aiMemoryCount = document.getElementById('aiMemoryCount');
+    const aiMemoryInput = document.getElementById('aiMemoryInput');
+    const aiMemoryAddBtn = document.getElementById('aiMemoryAddBtn');
+    const aiMemoryClearBtn = document.getElementById('aiMemoryClearBtn');
+    let aiMemories = [];
+
+    function renderAiMemory() {
+        if (!aiMemoryList) return;
+        if (aiMemoryCount) aiMemoryCount.textContent = String(aiMemories.length);
+        if (aiMemoryClearBtn) aiMemoryClearBtn.style.display = aiMemories.length > 0 ? 'block' : 'none';
+        aiMemoryList.innerHTML = '';
+        if (aiMemories.length === 0) {
+            const empty = document.createElement('div');
+            empty.className = 'card-desc';
+            empty.textContent = 'Память пуста. Напишите в MeshChrome AI «Запомни: ...» или добавьте запись ниже.';
+            aiMemoryList.append(empty);
+            return;
+        }
+        aiMemories.forEach((item, idx) => {
+            const row = document.createElement('div');
+            row.className = 'memory-item';
+            const txt = document.createElement('span');
+            txt.textContent = item.text;
+            const del = document.createElement('button');
+            del.type = 'button';
+            del.className = 'memory-del';
+            del.title = 'Удалить запись';
+            del.textContent = '×';
+            del.onclick = () => {
+                aiMemories = aiMemories.filter((_, i) => i !== idx);
+                chrome.storage.local.set({ [AI_MEMORY_KEY]: aiMemories }, () => {
+                    renderAiMemory();
+                    showToast('Запись удалена');
+                });
+            };
+            row.append(txt, del);
+            aiMemoryList.append(row);
+        });
+    }
+
+    function loadAiMemory() {
+        if (!aiMemoryList) return;
+        chrome.storage.local.get([AI_MEMORY_KEY], (stored) => {
+            const raw = Array.isArray(stored?.[AI_MEMORY_KEY]) ? stored[AI_MEMORY_KEY] : [];
+            aiMemories = raw
+                .map(x => (typeof x === 'string' ? { id: 'mem_' + Date.now(), text: x.trim(), createdAt: Date.now() } : x))
+                .filter(x => x && String(x.text || '').trim());
+            renderAiMemory();
+        });
+    }
+    loadAiMemory();
+
+    if (aiMemoryAddBtn && aiMemoryInput) {
+        const addMemoryItem = () => {
+            const text = aiMemoryInput.value.trim().slice(0, 240);
+            if (!text) return;
+            aiMemories = aiMemories.concat([{ id: 'mem_' + Date.now(), text, createdAt: Date.now() }]).slice(-20);
+            aiMemoryInput.value = '';
+            chrome.storage.local.set({ [AI_MEMORY_KEY]: aiMemories }, () => {
+                renderAiMemory();
+                showToast('Сохранено в память Nano');
+            });
+        };
+        aiMemoryAddBtn.addEventListener('click', addMemoryItem);
+        aiMemoryInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') { e.preventDefault(); addMemoryItem(); }
+        });
+    }
+    if (aiMemoryClearBtn) {
+        aiMemoryClearBtn.addEventListener('click', () => {
+            aiMemories = [];
+            chrome.storage.local.set({ [AI_MEMORY_KEY]: [] }, () => {
+                renderAiMemory();
+                showToast('Память очищена');
+            });
+        });
+    }
+    chrome.storage.onChanged.addListener((changes, area) => {
+        if (area === 'local' && changes[AI_MEMORY_KEY]) loadAiMemory();
+    });
+
     const dateInput = document.getElementById('fakeDate');
     const saveDateBtn = document.getElementById('saveDateBtn');
     const resetDateBtn = document.getElementById('resetDateBtn');

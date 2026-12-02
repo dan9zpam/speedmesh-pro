@@ -10,6 +10,7 @@
 
     const AI_ACTIONS_KEY = 'meshAiQuickActions';
     const CURATOR_KEY = 'meshChromeCuratorGroups';
+    const MEMORY_KEY = 'meshAiMemory';
 
     const DEFAULT_AI_ACTIONS = [
         { id: 'summary', label: 'Сводка', kind: 'preset', enabled: true },
@@ -87,6 +88,7 @@
 
     let aiActions = cloneDefaultActions();
     let curatorGroups = [];
+    let teacherMemories = [];
     let renderQuickGridFn = null;
     let renderEditorListFn = null;
 
@@ -95,7 +97,7 @@
             onDone?.();
             return;
         }
-        chrome.storage.local.get([AI_ACTIONS_KEY, CURATOR_KEY, 'meshAbsenceMonitor'], (stored) => {
+        chrome.storage.local.get([AI_ACTIONS_KEY, CURATOR_KEY, MEMORY_KEY, 'meshAbsenceMonitor'], (stored) => {
             aiActions = normalizeAiActions(stored?.[AI_ACTIONS_KEY]);
             const bridge = window.MeshChromeBridge;
             const savedGroups = Array.isArray(stored?.[CURATOR_KEY]) ? stored[CURATOR_KEY] : [];
@@ -103,10 +105,22 @@
             curatorGroups = bridge
                 ? (savedGroups.length ? bridge.normalizeCuratorGroups(savedGroups) : bridge.mergeCuratorGroups([], [], monitorGroup))
                 : savedGroups;
+            teacherMemories = bridge?.normalizeMemories
+                ? bridge.normalizeMemories(stored?.[MEMORY_KEY])
+                : (Array.isArray(stored?.[MEMORY_KEY]) ? stored[MEMORY_KEY] : []);
             renderQuickGridFn?.();
             renderEditorListFn?.();
             onDone?.();
         });
+    }
+
+    function saveTeacherMemories(nextList) {
+        const bridge = window.MeshChromeBridge;
+        teacherMemories = bridge?.normalizeMemories ? bridge.normalizeMemories(nextList) : (Array.isArray(nextList) ? nextList : []);
+        if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+            chrome.storage.local.set({ [MEMORY_KEY]: teacherMemories });
+        }
+        return teacherMemories;
     }
 
     function saveAiConfig(nextActions) {
@@ -701,7 +715,10 @@
                 }
                 if (aiNanoGuide) aiNanoGuide.hidden = true;
                 const bridge = window.MeshChromeBridge;
-                const systemPrompt = bridge ? bridge.buildSystemPrompt(curatorGroups) : 'Отвечай кратко на русском языке.';
+                const systemPrompt = bridge ? bridge.buildSystemPrompt(curatorGroups, teacherMemories) : 'Отвечай кратко на русском языке.';
+                const initialPrompts = bridge?.buildNanoInitialPrompts
+                    ? bridge.buildNanoInitialPrompts(curatorGroups, teacherMemories)
+                    : [{ role: 'system', content: systemPrompt }];
                 if (compactNanoSession && (resetSession || (compactNanoSession.inputQuota > 0 && compactNanoSession.inputUsage / compactNanoSession.inputQuota > 0.75))) {
                     try { compactNanoSession.destroy(); } catch {}
                     compactNanoSession = null;
@@ -711,7 +728,7 @@
                         compactNanoSession = await lm.create({
                             temperature: 0.25,
                             topK: 16,
-                            initialPrompts: [{ role: 'system', content: systemPrompt }],
+                            initialPrompts,
                             expectedOutputs: [{ type: 'text', languages: ['ru'] }]
                         });
                     } catch {
@@ -727,7 +744,8 @@
                 } else {
                     replyText = await compactNanoSession.prompt(finalPrompt);
                 }
-                renderCompactReply((replyText || 'Пустой ответ от Gemini Nano.').trim(), replyKind);
+                const cleaned = bridge?.cleanNanoResponse ? bridge.cleanNanoResponse(replyText) : String(replyText || '').trim();
+                renderCompactReply(cleaned || 'Пустой ответ от Gemini Nano.', replyKind);
             } catch (err) {
                 if (compactNanoSession) { try { compactNanoSession.destroy(); } catch {} compactNanoSession = null; }
                 renderCompactReply(err?.message || 'Ошибка Gemini Nano', '');
@@ -864,6 +882,37 @@
             aiEditor.hidden = true;
             aiEditBtn.classList.remove('active');
             const bridge = window.MeshChromeBridge;
+            if (bridge?.parseMemoryCommand) {
+                const memCmd = bridge.parseMemoryCommand(question);
+                if (memCmd) {
+                    if (memCmd.action === 'list') {
+                        if (teacherMemories.length === 0) {
+                            renderCompactReply('### Память Gemini Nano\nПока ничего не сохранено. Напишите, например: **«Запомни: тон писем родителям — мягкий и деловой»**.\n\nУправлять памятью можно в меню расширения -> «Инструменты».');
+                        } else {
+                            renderCompactReply('### Память Gemini Nano (' + teacherMemories.length + ')\n' + teacherMemories.map((m, i) => `${i + 1}. ${m.text}`).join('\n') + '\n\nРедактировать или удалить записи можно в меню расширения -> «Инструменты».');
+                        }
+                        return;
+                    }
+                    if (memCmd.action === 'add') {
+                        saveTeacherMemories(teacherMemories.concat([{ id: 'mem_' + Date.now(), text: memCmd.text, createdAt: Date.now() }]));
+                        if (compactNanoSession) { try { compactNanoSession.destroy(); } catch {} compactNanoSession = null; }
+                        renderCompactReply(`### Запомнил\n- ${memCmd.text}\n\nЗапись сохранена локально. Посмотреть все записи можно в меню расширения -> «Инструменты».`);
+                        return;
+                    }
+                    if (memCmd.action === 'remove') {
+                        const ql = memCmd.query.toLowerCase();
+                        const before = teacherMemories.length;
+                        const filtered = teacherMemories.filter(m => !m.text.toLowerCase().includes(ql));
+                        saveTeacherMemories(filtered);
+                        if (compactNanoSession) { try { compactNanoSession.destroy(); } catch {} compactNanoSession = null; }
+                        const removed = before - filtered.length;
+                        renderCompactReply(removed > 0
+                            ? `Удалил из памяти записей: **${removed}**.`
+                            : `В памяти не найдено записей с «${memCmd.query}».`);
+                        return;
+                    }
+                }
+            }
             if (bridge && compactPendingGrade) {
                 if (/^(?:отмена|не надо|стоп|cancel)$/i.test(question)) {
                     compactPendingGrade = null;
@@ -934,6 +983,14 @@
             if (!bridge) {
                 await runNanoPrompt(question, '');
                 return;
+            }
+            // Точные расчёты и списки по журналу выполняем кодом мгновенно (без галлюцинаций)
+            if (typeof bridge.tryAnswerDeterministicQuery === 'function') {
+                const det = bridge.tryAnswerDeterministicQuery(question, activeData);
+                if (det?.matched) {
+                    renderCompactReply(det.answer, '');
+                    return;
+                }
             }
             const intent = bridge.detectIntent(question);
             const mentioned = typeof bridge.findMentionedStudents === 'function' ? bridge.findMentionedStudents(question, activeData) : [];
@@ -1111,6 +1168,20 @@
 
         renderQuickGrid();
         loadAiConfig();
+
+        // Живая синхронизация памяти Gemini Nano при редактировании из меню popup.html
+        if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
+            chrome.storage.onChanged.addListener((changes, area) => {
+                if (area === 'local' && changes[MEMORY_KEY]) {
+                    const bridge = window.MeshChromeBridge;
+                    const nextVal = changes[MEMORY_KEY].newValue;
+                    teacherMemories = bridge?.normalizeMemories
+                        ? bridge.normalizeMemories(nextVal)
+                        : (Array.isArray(nextVal) ? nextVal : []);
+                    if (compactNanoSession) { try { compactNanoSession.destroy(); } catch {} compactNanoSession = null; }
+                }
+            });
+        }
     }
 
     function setOpen(open) {

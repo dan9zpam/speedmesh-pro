@@ -223,11 +223,56 @@
         return lines.join('\n');
     }
 
-    function buildSystemPrompt(curatorGroups = []) {
+    function normalizeMemories(raw) {
+        if (!Array.isArray(raw)) return [];
+        const out = [];
+        const seen = new Set();
+        for (const item of raw) {
+            const text = typeof item === 'string' ? item.trim() : String(item?.text || '').trim();
+            if (!text) continue;
+            const key = text.toLowerCase();
+            if (seen.has(key)) continue;
+            seen.add(key);
+            out.push({
+                id: String(item?.id || ('mem_' + (out.length + 1) + '_' + Date.now())),
+                text: text.slice(0, 240),
+                createdAt: Number(item?.createdAt) || Date.now()
+            });
+            if (out.length >= 20) break;
+        }
+        return out;
+    }
+
+    function formatMemoryBlock(memories = []) {
+        const list = normalizeMemories(memories).slice(-12);
+        if (list.length === 0) return '';
+        return 'ПАМЯТЬ ПРЕПОДАВАТЕЛЯ (учитывай эти правила и заметки всегда):\n' + list.map(m => `- ${m.text}`).join('\n');
+    }
+
+    function parseMemoryCommand(text) {
+        const raw = String(text || '').trim();
+        if (!raw) return null;
+        if (/^(?:что ты помнишь|покажи память|моя память|список памяти|открой память)\s*\??$/i.test(raw)) {
+            return { action: 'list' };
+        }
+        const addMatch = raw.match(/^(?:запомни|сохрани в память|добавь в память)\s*[:,.\-]?\s*(?:что\s+)?(.+)$/i);
+        if (addMatch && addMatch[1].trim().length >= 2) {
+            return { action: 'add', text: addMatch[1].trim().slice(0, 240) };
+        }
+        const removeMatch = raw.match(/^(?:забудь|удали из памяти|убери из памяти)\s*[:,.\-]?\s*(.+)$/i);
+        if (removeMatch && removeMatch[1].trim().length >= 2) {
+            return { action: 'remove', query: removeMatch[1].trim() };
+        }
+        return null;
+    }
+
+    function buildSystemPrompt(curatorGroups = [], memories = []) {
         const curatorLine = formatCuratorLine(curatorGroups);
+        const memoryBlock = formatMemoryBlock(memories);
         return [
             'Ты — встроенный локальный ассистент преподавателя СПО (колледжа) в браузере MeshChrome (МЭШ).',
             curatorLine,
+            memoryBlock,
             '',
             'Знание предметной области МЭШ СПО:',
             '- Ты работаешь с любыми страницами МЭШ: электронный журнал, расписание, КТП, домашние задания, справка, формы и CRM МЦРПО, сводные ведомости.',
@@ -250,7 +295,132 @@
             '   - Каждый пункт списка пиши с новой строки через `- ` или `1. `.',
             '   - Выделяй ключевые фамилии и цифры через `**жирный**`.',
             '   - Один абзац — не длиннее 2 предложений.'
-        ].join('\n');
+        ].filter(Boolean).join('\n');
+    }
+
+    function buildNanoInitialPrompts(curatorGroups = [], memories = []) {
+        return [
+            { role: 'system', content: buildSystemPrompt(curatorGroups, memories) },
+            {
+                role: 'user',
+                content: 'ФАКТЫ:\nГруппа: 2 студ., ср. балл 3,75, успеваемость 50%, качество 50%.\nЗона риска (1): Петров (ср. 2,50, н:4)\nЛидеры (1): Иванов (4,80)\n\nЗАДАЧА: сделай короткую сводку.'
+            },
+            {
+                role: 'assistant',
+                content: '### Итоги группы\n\n| Показатель | Значение |\n| --- | --- |\n| Студентов | 2 |\n| Средний балл | **3,75** |\n| Качество | **50%** |\n\n### Требуют внимания\n- **Петров**: средний балл **2,50**, прогулов «н» — **4**. Назначить добор оценок.\n- **Иванов**: лидер группы (**4,80**).'
+            },
+            {
+                role: 'user',
+                content: 'ФАКТЫ:\nПетров: ср. 4,00, н:0, б:3.\nСидоров: ср. 3,10, н:4, б:0.\n\nВОПРОС: Кто прогуливает?'
+            },
+            {
+                role: 'assistant',
+                content: '- **Сидоров**: **4** прогула («н»), средний балл **3,10**.\n- У **Петрова** **3** пропуска по болезни («б») — это уважительная причина, прогулов нет.'
+            }
+        ];
+    }
+
+    function cleanNanoResponse(text) {
+        let s = String(text || '').replace(/\r\n/g, '\n').trim();
+        if (!s) return '';
+        // Убираем шаблонные вводные фразы и случайные англ. преамбулы (строго до первого знака препинания)
+        s = s.replace(/^(?:(?:sure|here\s+is|certainly|of\s+course)[^.:\n!?]{0,45}[.:!\n]+\s*)+/i, '');
+        s = s.replace(/^(?:(?:конечно|разумеется|хорошо|вот\s+(?:ваш\s+)?(?:ответ|сводка|анализ|текст|шаблон))[^.:\n!?]{0,45}[.:!\n]+\s*)+/i, '');
+        // Расцепляем слипшиеся заголовки и списки
+        s = s.replace(/([^\n])(###\s+)/g, '$1\n\n$2');
+        s = s.replace(/([.:!?])\s*(-\s+\*\*)/g, '$1\n$2');
+        // Убираем лишние пустые строки
+        s = s.replace(/\n{3,}/g, '\n\n').trim();
+        return s;
+    }
+
+    function tryAnswerDeterministicQuery(question, data, dynamics = null) {
+        const q = String(question || '').trim();
+        const ql = q.toLowerCase();
+        const students = Array.isArray(data?.students) ? data.students : [];
+        if (!q || students.length === 0) return null;
+
+        // Не перехватываем генеративные/творческие задачи, которые должен писать Nano
+        if (/(характеристик|служеб|докладн|родител|домашн|дз|таблиц|сводк|динамик|постав|выстав|запомн|забуд|напиш|состав|придумай)/i.test(ql)) {
+            return null;
+        }
+
+        const stats = analyzeJournalData(data);
+        const mentioned = findMentionedStudents(q, data);
+
+        // 1. Точный расчёт по конкретному студенту ("что нужно Иванову до 5", "сколько пропусков у Петрова", "какой балл у ...")
+        if (mentioned.length === 1 && /(сколько|балл|оцен|пропуск|прогул|нужно|до\s*[345]|аттестац|хватает)/i.test(ql)) {
+            const st = mentioned[0];
+            const avg = parseAvg(st);
+            const avgStr = avg !== null ? avg.toFixed(2).replace('.', ',') : 'нет';
+            const marksArr = Array.isArray(st.marks) ? st.marks : [];
+            const marksStr = marksArr.length > 0 ? marksArr.join(', ') : 'нет';
+            const lines = [
+                `### ${st.name}`,
+                `- Средний балл: **${avgStr}** (оценок: **${marksArr.length}** — ${marksStr}).`,
+                `- Пропуски без уважительной причины («н»): **${st.absences || 0}**.`,
+                `- Пропуски по болезни («б»): **${st.excused || 0}** (уважительные).`
+            ];
+            if (avg !== null) {
+                const to3 = avg < 3.0 ? neededFivesFor(st, 3.0) : 0;
+                const to4 = avg < 3.5 ? neededFivesFor(st, 3.5) : 0;
+                const to5 = avg < 4.5 ? neededFivesFor(st, 4.5) : 0;
+                if (avg < 3.0) lines.push(`- До аттестации («3», от 3,00): нужно **${to3}** пятёрок подряд (минимум 3 оценки всего).`);
+                else if (avg < 3.5) lines.push(`- До «4» (3,50): нужно **${to4}** пятёрок подряд; до «5» (4,50) — **${to5}**.`);
+                else if (avg < 4.5) lines.push(`- До «5» (4,50): нужно **${to5}** пятёрок подряд.`);
+                else lines.push('- Порог на **«5»** (4,50) уже выполнен.');
+            } else if (marksArr.length < 3) {
+                lines.push(`- Для аттестации нужно набрать минимум **${3 - marksArr.length}** оценки.`);
+            }
+            return { matched: true, answer: lines.join('\n') };
+        }
+
+        // 2. Списочные вопросы по группе ("кто отличники", "кто двоечники / в зоне риска", "у кого больше всего пропусков", "средний балл группы")
+        if (/(кто\s+отличник|отличники|лидеры)/i.test(ql)) {
+            const list = stats.leaders.map(s => `- **${s.name}**: **${s.avg.toFixed(2).replace('.', ',')}**`);
+            return {
+                matched: true,
+                answer: list.length
+                    ? `### Отличники (${list.length})\n${list.join('\n')}`
+                    : '### Отличники\nВ открытом журнале студентов со средним баллом от 4,50 пока нет.'
+            };
+        }
+        if (/(кто\s+(?:в\s+зоне\s+риска|двоечник|не\s*аттест|отста[её]т)|зона\s+риска|двоечники)/i.test(ql)) {
+            const list = stats.atRisk.map(s => `- **${s.name}**: ${s.reasons.join(', ')}`);
+            return {
+                matched: true,
+                answer: list.length
+                    ? `### Зона риска (${list.length})\n${list.join('\n')}`
+                    : '### Зона риска\nСтудентов в зоне риска аттестации нет.'
+            };
+        }
+        if (/(кто\s+(?:прогулива|больше\s+всего\s+пропуск)|топ\s+пропуск|много\s+пропуск)/i.test(ql)) {
+            const topAbs = students
+                .filter(s => (s.absences || 0) > 0)
+                .sort((a, b) => (b.absences || 0) - (a.absences || 0))
+                .slice(0, 10);
+            const list = topAbs.map(s => `- **${s.name}**: прогулов «н» — **${s.absences}**${s.excused ? ` (по болезни «б»: ${s.excused})` : ''}`);
+            return {
+                matched: true,
+                answer: list.length
+                    ? `### Пропуски без уважительной причины («н»)\n${list.join('\n')}`
+                    : '### Пропуски «н»\nПрогулов («н») в открытом журнале не зафиксировано.'
+            };
+        }
+        if (/(какой\s+средний\s+балл|средний\s+балл\s+группы|сколько\s+студентов)/i.test(ql)) {
+            const avgStr = stats.groupAvg !== null ? stats.groupAvg.toFixed(2).replace('.', ',') : '—';
+            return {
+                matched: true,
+                answer: [
+                    '### Показатели группы',
+                    `- Студентов в журнале: **${stats.total}**`,
+                    `- Средний балл: **${avgStr}**`,
+                    `- Успеваемость: **${stats.passPct}%**, качество знаний: **${stats.qualityPct}%**`,
+                    `- В зоне риска: **${stats.atRisk.length}**, отличников: **${stats.leaders.length}**`
+                ].join('\n')
+            };
+        }
+        return null;
     }
 
     function findMentionedStudents(question, data) {
@@ -1873,7 +2043,13 @@
         mergeCuratorGroups,
         formatCuratorLine,
         formatCompactForNano,
+        normalizeMemories,
+        formatMemoryBlock,
+        parseMemoryCommand,
         buildSystemPrompt,
+        buildNanoInitialPrompts,
+        cleanNanoResponse,
+        tryAnswerDeterministicQuery,
         findMentionedStudents,
         formatStudentCard,
         buildFreeQuestionPrompt,
