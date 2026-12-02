@@ -448,6 +448,16 @@ test('occupied grade cells allow adding extra fast grades and absence mode disab
     absToggle.setAttribute('aria-pressed', 'false');
     s.w.eval('runCoreLogic()');
     assert.equal(s.w.document.querySelectorAll('.mesh-phantom-grade').length, 2);
+
+    // AntD switch with empty button text + sibling label + active "Расширенный" toggle before it
+    s.w.document.body.insertAdjacentHTML('afterbegin', `
+        <div class="ant-segmented-item-selected">Расширенный</div>
+        <div class="switch-wrap">
+            <button id="antd-abs-switch" role="switch" aria-checked="true" class="ant-switch ant-switch-checked"></button>
+            <span>Отметка об отсутствии</span>
+        </div>`);
+    s.w.eval('runCoreLogic()');
+    assert.equal(s.w.document.querySelectorAll('.mesh-phantom-grade').length, 0);
 });
 
 test('MESH Нет оценок export is an empty journal, while an unknown XLSX remains an error', async t => {

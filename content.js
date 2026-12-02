@@ -385,49 +385,78 @@ function getSuggestedFromRow(row) {
     return fAvg;
 }
 
+function getToggleContextText(el) {
+    if (!el) return '';
+    const own = [el.textContent, el.getAttribute?.('aria-label'), el.getAttribute?.('title')].filter(Boolean).join(' ').trim();
+    if (/отсутств|посещаем|пропуск/i.test(own)) return own;
+    const label = el.closest?.('label');
+    if (label && (label.textContent || '').length <= 140) return label.textContent;
+    let cur = el.parentElement;
+    for (let depth = 0; depth < 2 && cur; depth++) {
+        const txt = (cur.textContent || '').trim();
+        if (txt && txt.length <= 120) {
+            if (/отсутств|посещаем|пропуск/i.test(txt)) return txt;
+        }
+        cur = cur.parentElement;
+    }
+    return own;
+}
+
 function isAbsenceModeActive() {
     const activeSelector = [
         '.ant-radio-button-wrapper-checked',
         '.ant-segmented-item-selected',
         '.ant-switch-checked',
+        '[role="switch"][aria-checked="true"]',
+        '[role="checkbox"][aria-checked="true"]',
+        '[role="radio"][aria-checked="true"]',
         '[aria-pressed="true"]',
         '[aria-checked="true"]',
         '[aria-selected="true"]',
         '[data-active="true"]',
+        '[data-state="checked"]',
+        '[data-state="on"]',
         'button[class*="active"]',
         'button[class*="Active"]',
         'button[class*="selected"]',
         'button[class*="Selected"]',
         'label[class*="active"]',
-        'label[class*="checked"]'
+        'label[class*="checked"]',
+        '.ant-select-selection-item'
     ].join(', ');
     const activeToggles = document.querySelectorAll(activeSelector);
     for (let toggle of activeToggles) {
         if (toggle.closest('#mesh-task-center, #mesh-bottom-dock')) continue;
-        const text = (toggle.textContent || toggle.getAttribute('aria-label') || '').toLowerCase();
-        if (text.includes('отсутств')) return true;
-        if (text.includes('расширенный')) return false;
+        const text = getToggleContextText(toggle);
+        if (/отсутств/i.test(text)) return true;
     }
     const checkedInputs = document.querySelectorAll('input[type="checkbox"]:checked, input[type="radio"]:checked');
     for (let input of checkedInputs) {
         if (input.closest('#mesh-task-center, #mesh-bottom-dock')) continue;
-        const holder = input.closest('label, button, [role="switch"], [role="radio"]') || input.parentElement;
-        const text = (holder?.textContent || input.getAttribute('aria-label') || '').toLowerCase();
-        if (text.includes('отсутств')) return true;
+        const text = getToggleContextText(input);
+        if (/отсутств/i.test(text)) return true;
     }
     return false;
 }
 
 let absenceClickSyncTimer = null;
-document.addEventListener('click', (e) => {
+let absenceClickSyncTimerLate = null;
+function scheduleAbsenceModeSync(e) {
     if (!window.location.href.includes('/journal')) return;
-    if (e.target?.closest?.('.mesh-phantom-grade, #mesh-task-center, #mesh-bottom-dock')) return;
+    if (e?.target?.closest?.('.mesh-phantom-grade, #mesh-task-center, #mesh-bottom-dock')) return;
     if (absenceClickSyncTimer) clearTimeout(absenceClickSyncTimer);
+    if (absenceClickSyncTimerLate) clearTimeout(absenceClickSyncTimerLate);
     absenceClickSyncTimer = setTimeout(() => {
         absenceClickSyncTimer = null;
         if (!isRobotActive) runCoreLogic();
     }, 60);
-}, { passive: true });
+    absenceClickSyncTimerLate = setTimeout(() => {
+        absenceClickSyncTimerLate = null;
+        if (!isRobotActive) runCoreLogic();
+    }, 260);
+}
+document.addEventListener('click', scheduleAbsenceModeSync, { passive: true });
+document.addEventListener('change', scheduleAbsenceModeSync, { passive: true });
 
 function runCoreLogic() {
     // ⚡ МЯГКАЯ ПРИВЯЗКА (учитываем изменения URL в МЭШ)
@@ -878,6 +907,10 @@ async function startSmartMatrixAPI(isAutoResume = false) {
 document.addEventListener('mousedown', (e) => {
     let ph = e.target.closest('.mesh-phantom-grade');
     if (!ph) return;
+    if (isAbsenceModeActive()) {
+        removePhantomsAndPanel();
+        return;
+    }
     
     e.preventDefault(); 
     e.stopPropagation(); 
