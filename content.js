@@ -269,14 +269,21 @@ function clearColoredAverageGrades() {
 function colorizeAverageGrades() {
     if (!extSettings.highlightGrades || !location.pathname.includes('/journal')) return;
     document.querySelectorAll('td, [role="cell"], [role="gridcell"]').forEach(cell => {
-        if (cell.dataset.meshColored) return;
         const text = (cell.textContent || '').trim();
+        if (cell.dataset.meshColored === text) return;
         if (/^[2-5][.,]\d{1,2}$/.test(text)) {
             let fAvg = parseFloat(text.replace(',', '.'));
             let color = '#c0392b'; 
             if (fAvg >= 4.5) color = '#27ae60'; else if (fAvg >= 3.5) color = '#3498db'; else if (fAvg >= 2.5) color = '#f39c12'; 
             let target = cell.querySelector('div, span') || cell;
-            target.style.setProperty('color', color, 'important'); target.style.setProperty('font-weight', 'bold', 'important'); cell.dataset.meshColored = "true";
+            target.style.setProperty('color', color, 'important');
+            target.style.setProperty('font-weight', 'bold', 'important');
+            cell.dataset.meshColored = text;
+        } else if (cell.dataset.meshColored) {
+            delete cell.dataset.meshColored;
+            let target = cell.querySelector('div, span') || cell;
+            target.style.removeProperty('color');
+            target.style.removeProperty('font-weight');
         }
     });
 }

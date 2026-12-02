@@ -487,6 +487,19 @@ test('grade submission works with modern MESH data-test-id="markCell-..." attrib
     assert(cell.querySelector('.api-success-badge'));
 });
 
+test('colorizeAverageGrades recolors cell when React updates average from 5,00 to 3,00', async t => {
+    const s = setup(t);
+    s.w.document.body.innerHTML = '<table><tr><td>Иванов Иван</td><td id="avg-td"><div><span>5,00</span></div></td></tr></table>';
+    s.load('task_center.js'); s.load('content.js'); s.tick(50);
+    const td = s.w.document.getElementById('avg-td');
+    const div = td.querySelector('div');
+    assert.equal(div.style.color, 'rgb(39, 174, 96)'); // green for 5,00
+
+    td.querySelector('span').textContent = '3,00';
+    s.w.eval('colorizeAverageGrades()');
+    assert.equal(div.style.color, 'rgb(243, 156, 18)'); // orange for 3,00
+});
+
 test('MESH Нет оценок export is an empty journal, while an unknown XLSX remains an error', async t => {
     const s = setup(t), api = summary(s);
     const empty = await workbook(`<row r="1">${str('A1', 'Нет оценок')}</row>`);
