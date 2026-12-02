@@ -803,3 +803,56 @@ test('Nano few-shot calibration, memory commands, response sanitizer and determi
     // Must not hijack generative prompt
     assert.equal(bridge.tryAnswerDeterministicQuery('Напиши характеристику на Петрова', journal), null);
 });
+
+test('cross-page student lookup resolves students from Schedule page without hallucinating schedule text', () => {
+    const schedulePage = {
+        title: 'Моё расписание',
+        url: 'https://school.mos.ru/spo/teacher/account/schedule',
+        pageType: 'schedule',
+        students: [],
+        pageText: '09:00 ОП.05 Веб-разработка кабинет 202. 11:00 МДК.01.01 Проектирование.'
+    };
+    const cachedJournal = bridge.buildKnowledgeEntry({
+        title: 'ОП.05 Веб-разработка / ИС-21',
+        url: 'https://school.mos.ru/spo/teacher/study-process/journal/my/101',
+        pageType: 'journal',
+        students: [
+            { name: 'Соколов Алексей', avg: '3,67', marks: [4, 4, 3], absences: 2, excused: 1 }
+        ]
+    });
+    const knowledge = { journals: { [cachedJournal.key]: cachedJournal }, apiGroups: {} };
+
+    // 1. Declined surname on Schedule page finds the student in cached journal
+    const found = bridge.resolveStudentAcrossKnowledge('Как дела у Соколова?', {
+        activeData: schedulePage,
+        knowledge
+    });
+    assert.equal(found.found, true);
+    assert.equal(found.studentName, 'Соколов Алексей');
+    assert.match(found.answer, /3,67/);
+    assert.match(found.answer, /прогулы «н»: \*\*2\*\*/);
+    assert.equal(found.isGenerative, false);
+
+    // 2. 1-char typo in surname still matches
+    const typoMatch = bridge.resolveStudentAcrossKnowledge('Что про Сокалова?', {
+        activeData: schedulePage,
+        knowledge
+    });
+    assert.equal(typoMatch.found, true);
+    assert.equal(typoMatch.studentName, 'Соколов Алексей');
+
+    // 3. Unknown student on Schedule page returns honest missing notice (blocks schedule hallucination)
+    const missing = bridge.resolveStudentAcrossKnowledge('Что с Морозовым?', {
+        activeData: schedulePage,
+        knowledge
+    });
+    assert.equal(missing.found, false);
+    assert.match(missing.answer, /Данных по «Морозовым» пока нет/);
+
+    // 4. Normal schedule question is NOT intercepted
+    const schedQ = bridge.resolveStudentAcrossKnowledge('Какие уроки у меня сегодня в расписании?', {
+        activeData: schedulePage,
+        knowledge
+    });
+    assert.equal(schedQ, null);
+});

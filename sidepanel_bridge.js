@@ -456,7 +456,10 @@
         const focusedBlock = mentioned.length
             ? `\n\nДетально по упомянутым студентам:\n${mentioned.map(formatStudentCard).join('\n')}`
             : '';
-        return `ФАКТЫ:\n${compact}${focusedBlock}\n\nВОПРОС ПРЕПОДАВАТЕЛЯ: ${question}\nОтветь кратко, без смайликов и строго по фактам выше.`;
+        const noStudentsGuard = (!data?.students || data.students.length === 0)
+            ? '\nВАЖНО: на этой странице НЕТ списка студентов и их оценок. Если вопрос касается человека/студента, которого нет в ФАКТАХ, НЕ выдумывай данные и не приписывай ему чужое расписание — честно скажи, что данных по нему на этой странице нет.'
+            : '';
+        return `ФАКТЫ:\n${compact}${focusedBlock}\n\nВОПРОС ПРЕПОДАВАТЕЛЯ: ${question}${noStudentsGuard}\nОтветь кратко, без смайликов и строго по фактам выше.`;
     }
 
     function formatContextForPrompt(data) {
@@ -1809,6 +1812,187 @@
         return (ba && bb && ba === bb) || na.startsWith(nb) || nb.startsWith(na);
     }
 
+    function levenshtein1(a, b) {
+        if (a === b) return 0;
+        const la = a.length, lb = b.length;
+        if (Math.abs(la - lb) > 1) return 2;
+        let i = 0, j = 0, edits = 0;
+        while (i < la && j < lb) {
+            if (a[i] === b[j]) { i++; j++; continue; }
+            edits++;
+            if (edits > 1) return 2;
+            if (la > lb) i++;
+            else if (lb > la) j++;
+            else { i++; j++; }
+        }
+        if (i < la || j < lb) edits++;
+        return edits;
+    }
+
+    function matchStudentNameInQuery(question, fullName) {
+        const ql = String(question || '').toLowerCase().replace(/ё/g, 'е');
+        const cleaned = cleanName(fullName).toLowerCase().replace(/ё/g, 'е');
+        if (!ql || !cleaned) return false;
+        const surname = cleaned.split(/\s+/)[0] || '';
+        if (surname.length < 3) return false;
+        const stem = surname.length >= 6 ? surname.slice(0, -2) : (surname.length >= 4 ? surname.slice(0, -1) : surname);
+        if (ql.includes(stem)) return true;
+        // Допуск 1 опечатки в фамилии длиной от 5 символов
+        if (stem.length >= 5) {
+            const words = ql.match(/[а-яa-z-]{4,}/g) || [];
+            for (const w of words) {
+                const wStem = w.length >= 6 ? w.slice(0, -2) : (w.length >= 4 ? w.slice(0, -1) : w);
+                if (wStem.length >= 4 && (levenshtein1(wStem, stem) <= 1 || levenshtein1(w.slice(0, stem.length), stem) <= 1)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    function extractSuspectedPersonQuery(question, activeData) {
+        const q = String(question || '').trim();
+        if (!q) return null;
+        const pageLower = `${activeData?.title || ''} ${activeData?.pageText || ''}`.toLowerCase().replace(/ё/g, 'е');
+        const stopWords = new Set([
+            'расписание', 'расписании', 'расписанию', 'журнал', 'журнале', 'журналу', 'группу', 'группе', 'группы', 'группа',
+            'студента', 'студентов', 'студенте', 'студенту', 'ученика', 'учеников', 'урок', 'уроки', 'уроков', 'пару', 'пары', 'пар',
+            'сегодня', 'завтра', 'вчера', 'неделю', 'неделе', 'месяц', 'четверть', 'семестр', 'аттестацию', 'аттестации',
+            'оценки', 'оценок', 'оценку', 'пропуски', 'пропусков', 'прогулы', 'долги', 'должников', 'сводку', 'таблицу',
+            'задание', 'задания', 'домашнее', 'домашние', 'кабинет', 'кабинете', 'замену', 'замены', 'предмет', 'предметы',
+            'тему', 'темы', 'план', 'планирование', 'справку', 'работу', 'практику', 'экзамен', 'зачет', 'меня', 'него', 'нее', 'них', 'всем', 'всех'
+        ]);
+        const patterns = [
+            /(?:про|у|для|по|на|о|об|студент[ауе]?|ученик[ауе]?|дела\s+у|оценк\S*\s+у|пропуск\S*\s+у|что\s+с)\s+([А-ЯЁа-яё-]{4,24})/gi
+        ];
+        for (const re of patterns) {
+            let m;
+            while ((m = re.exec(q)) !== null) {
+                const cand = m[1].trim();
+                const norm = cand.toLowerCase().replace(/ё/g, 'е');
+                if (stopWords.has(norm)) continue;
+                if (extractGroupMentions(cand).length > 0) continue;
+                const stem = norm.length >= 6 ? norm.slice(0, -2) : norm.slice(0, -1);
+                if (pageLower.includes(stem)) continue;
+                return cand;
+            }
+        }
+        return null;
+    }
+
+    function resolveStudentAcrossKnowledge(question, { activeData = null, knowledge = null, mentorSummary = null, monitorState = null } = {}) {
+        // Если на текущей странице открыт журнал и студент найден прямо в нём — обрабатывает активный контекст
+        if (activeData?.students?.length > 0 && findMentionedStudents(question, activeData).length > 0) {
+            return null;
+        }
+
+        const matchedJournals = [];
+        const matchedNameSet = new Set();
+
+        // 1. Поиск по всем кэшированным журналам
+        const journals = Object.values(knowledge?.journals || {}).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+        for (const j of journals) {
+            for (const st of (j.students || [])) {
+                if (matchStudentNameInQuery(question, st.name)) {
+                    matchedNameSet.add(st.name);
+                    matchedJournals.push({
+                        title: j.title || 'Журнал',
+                        group: (j.groups || [])[0] || '',
+                        student: st
+                    });
+                }
+            }
+        }
+
+        // 2. Поиск по сводной ведомости куратора (mentorSummary)
+        let matchedSummary = null;
+        if (mentorSummary && Array.isArray(mentorSummary.students)) {
+            const st = mentorSummary.students.find(s => matchStudentNameInQuery(question, s.name));
+            if (st) {
+                matchedNameSet.add(st.name);
+                matchedSummary = { courseName: mentorSummary.courseName || '', date: mentorSummary.date || '', student: st };
+            }
+        }
+
+        // 3. Поиск по сегодняшним пропускам (monitorState)
+        const matchedAbsences = [];
+        if (monitorState && Array.isArray(monitorState.entries)) {
+            for (const entry of monitorState.entries) {
+                if (matchStudentNameInQuery(question, entry.name)) {
+                    matchedNameSet.add(entry.name);
+                    matchedAbsences.push(entry);
+                }
+            }
+        }
+
+        // 4. Поиск по кэшу API групп
+        const matchedApiGroups = [];
+        for (const apiG of Object.values(knowledge?.apiGroups || {})) {
+            if (!apiG?.found || !Array.isArray(apiG.students)) continue;
+            const foundName = apiG.students.find(n => matchStudentNameInQuery(question, n));
+            if (foundName) {
+                matchedNameSet.add(foundName);
+                const todayN = (apiG.todayUnexcused || []).some(n => cleanName(n) === cleanName(foundName));
+                const todayB = (apiG.todayExcused || []).some(n => cleanName(n) === cleanName(foundName));
+                matchedApiGroups.push({ groupName: apiG.groupName || '', name: foundName, todayN, todayB });
+            }
+        }
+
+        const primaryName = [...matchedNameSet][0] || '';
+        if (primaryName) {
+            const lines = [`### ${primaryName}`];
+            if (matchedSummary) {
+                const st = matchedSummary.student;
+                const ov = st.overallAvg !== null && st.overallAvg !== undefined ? Number(st.overallAvg).toFixed(2).replace('.', ',') : '—';
+                lines.push(`- Группа **${matchedSummary.courseName || 'кураторская'}** (сводка от ${matchedSummary.date || 'последней загрузки'}): общий средний балл **${ov}**.`);
+                const subjEntries = Object.entries(st.subjects || {});
+                const debts = subjEntries.filter(([, v]) => v !== null && v < 3.0).map(([k, v]) => `${k} (${Number(v).toFixed(2).replace('.', ',')})`);
+                if (debts.length) lines.push(`- Задолженности (< 3,00): ${debts.join('; ')}.`);
+            }
+            for (const mj of matchedJournals.slice(0, 6)) {
+                const st = mj.student;
+                const avg = parseAvg(st);
+                const avgStr = avg !== null ? avg.toFixed(2).replace('.', ',') : 'нет';
+                const marksStr = Array.isArray(st.marks) && st.marks.length ? st.marks.join(', ') : 'нет';
+                lines.push(`- **${mj.title}**: ср. балл **${avgStr}** (оценки: ${marksStr}), прогулы «н»: **${st.absences || 0}**, болезнь «б»: **${st.excused || 0}**.`);
+            }
+            if (matchedAbsences.length > 0) {
+                lines.push(`- Пропуски «н» сегодня (${monitorState.day || 'сегодня'}): ${matchedAbsences.map(a => a.subject || 'урок').join(', ')}.`);
+            }
+            for (const ag of matchedApiGroups) {
+                const status = ag.todayN ? 'отсутствует без уважительной причины («н»)' : ag.todayB ? 'отсутствует по болезни («б»)' : 'пропусков за сегодня не отмечено';
+                lines.push(`- Состав группы **${ag.groupName}**: сегодня ${status}.`);
+            }
+            const answer = lines.join('\n');
+            const isGenerative = /(характеристик|служеб|докладн|родител|напиш|состав|письм|сообщени)/i.test(question);
+            return {
+                found: true,
+                studentName: primaryName,
+                isGenerative,
+                contextText: answer,
+                answer
+            };
+        }
+
+        // Не найдено в базе; если открыта не страница журнала (например, Расписание) и в вопросе упоминается фамилия/студент — блокируем галлюцинацию
+        if (!activeData?.students?.length) {
+            const suspected = extractSuspectedPersonQuery(question, activeData);
+            if (suspected) {
+                return {
+                    found: false,
+                    missingStudentQuery: suspected,
+                    answer: [
+                        `### Данных по «${suspected}» пока нет`,
+                        'На открытой странице нет списка студентов, а в локальной памяти журналов совпадений не найдено.',
+                        '- Откройте журнал нужной группы один раз — данные сохранятся локально автоматически.',
+                        '- Либо укажите название группы в вопросе (например: *«Что с группой ИС-21?»*).'
+                    ].join('\n')
+                };
+            }
+        }
+        return null;
+    }
+
     function buildKnowledgeEntry(data, timestamp = Date.now()) {
         if (!data) return null;
         const key = getJournalKey(data.url, data.title);
@@ -2086,6 +2270,8 @@
         extractGroupMentions,
         groupTokensMatch,
         buildKnowledgeEntry,
+        matchStudentNameInQuery,
+        resolveStudentAcrossKnowledge,
         resolveContextForQuery,
         fetchGroupDataFromMeshApi,
         extractJournalFromPage,

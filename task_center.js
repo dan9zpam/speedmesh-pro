@@ -543,12 +543,39 @@
             }
         }
 
+        let lastCachedJournalUrl = '';
+        let lastCachedJournalAt = 0;
+
+        function saveJournalToLocalKnowledge(snap) {
+            const bridge = window.MeshChromeBridge;
+            if (!bridge?.buildKnowledgeEntry || !snap?.students?.length) return;
+            if (typeof chrome === 'undefined' || !chrome.storage?.local) return;
+            const now = Date.now();
+            if (snap.url === lastCachedJournalUrl && now - lastCachedJournalAt < 10000) return;
+            lastCachedJournalUrl = snap.url || '';
+            lastCachedJournalAt = now;
+            const entry = bridge.buildKnowledgeEntry(snap, now);
+            if (!entry) return;
+            chrome.storage.local.get(['meshChromeKnowledge'], (stored) => {
+                const k = stored?.meshChromeKnowledge || { journals: {}, apiGroups: {} };
+                if (!k.journals) k.journals = {};
+                k.journals[entry.key] = entry;
+                const keys = Object.keys(k.journals);
+                if (keys.length > 30) {
+                    keys.sort((a, b) => (k.journals[a].updatedAt || 0) - (k.journals[b].updatedAt || 0));
+                    for (const oldKey of keys.slice(0, keys.length - 30)) delete k.journals[oldKey];
+                }
+                chrome.storage.local.set({ meshChromeKnowledge: k });
+            });
+        }
+
         function refreshStudentsSelect() {
             const bridge = window.MeshChromeBridge;
             if (!bridge || !aiStudentSelect) return null;
             let snap = null;
             try { snap = bridge.extractPageContext(); } catch { return null; }
             const students = Array.isArray(snap?.students) ? snap.students : [];
+            if (students.length > 0) saveJournalToLocalKnowledge(snap);
             const prev = aiStudentSelect.value;
             aiStudentSelect.innerHTML = '<option value="">Вся группа</option>';
             for (const s of students) {
@@ -984,6 +1011,46 @@
                 await runNanoPrompt(question, '');
                 return;
             }
+            // Поиск студента по всей локальной базе (кэш журналов, сводка куратора, пропуски, API), даже если открыто Расписание
+            if (typeof bridge.resolveStudentAcrossKnowledge === 'function') {
+                let studentRes = bridge.resolveStudentAcrossKnowledge(question, {
+                    activeData,
+                    knowledge: localStore.meshChromeKnowledge || null,
+                    mentorSummary: localStore.meshMentorLastSummary || null,
+                    monitorState: localStore.meshAbsenceMonitorState || null
+                });
+                // Если студент не найден в кэше, но у преподавателя задана кураторская группа — пробуем подтянуть состав через API МЭШ
+                if (studentRes && !studentRes.found && studentRes.missingStudentQuery && curatorGroups.length > 0 && typeof bridge.fetchGroupDataFromMeshApi === 'function') {
+                    renderCompactReply(`Ищу данные по «${studentRes.missingStudentQuery}» в группе ${curatorGroups[0]}...`);
+                    const liveGroup = await bridge.fetchGroupDataFromMeshApi(curatorGroups[0]).catch(() => null);
+                    if (liveGroup?.found) {
+                        const k = localStore.meshChromeKnowledge || { journals: {}, apiGroups: {} };
+                        if (!k.apiGroups) k.apiGroups = {};
+                        k.apiGroups[bridge.normalizeGroupToken(curatorGroups[0])] = liveGroup;
+                        try { chrome.storage.local.set({ meshChromeKnowledge: k }); } catch {}
+                        studentRes = bridge.resolveStudentAcrossKnowledge(question, {
+                            activeData,
+                            knowledge: k,
+                            mentorSummary: localStore.meshMentorLastSummary || null,
+                            monitorState: localStore.meshAbsenceMonitorState || null
+                        });
+                    }
+                }
+                if (studentRes) {
+                    if (studentRes.found) {
+                        if (!studentRes.isGenerative) {
+                            renderCompactReply(studentRes.answer, '');
+                            return;
+                        }
+                        const stPrompt = `ФАКТЫ ПО СТУДЕНТУ (из локальной базы МЭШ):\n${studentRes.contextText}\n\nЗАДАЧА ПРЕПОДАВАТЕЛЯ: ${question}\nОтветь кратко, на русском, без смайликов и строго по фактам выше.`;
+                        await runNanoPrompt(stPrompt, '', true);
+                        return;
+                    }
+                    // Не найден на не-журнальной странице — честный ответ вместо галлюцинации по расписанию
+                    renderCompactReply(studentRes.answer, '');
+                    return;
+                }
+            }
             // Точные расчёты и списки по журналу выполняем кодом мгновенно (без галлюцинаций)
             if (typeof bridge.tryAnswerDeterministicQuery === 'function') {
                 const det = bridge.tryAnswerDeterministicQuery(question, activeData);
@@ -1168,6 +1235,17 @@
 
         renderQuickGrid();
         loadAiConfig();
+
+        // Тихое автосохранение открытого журнала в локальную базу знаний для поиска с других страниц (например, Расписания)
+        document.addEventListener('SpeedmeshDOMReady', () => {
+            if (!String(location?.href || '').includes('/journal')) return;
+            const bridge = window.MeshChromeBridge;
+            if (!bridge?.extractPageContext) return;
+            try {
+                const snap = bridge.extractPageContext();
+                if (snap?.students?.length > 0) saveJournalToLocalKnowledge(snap);
+            } catch {}
+        });
 
         // Живая синхронизация памяти Gemini Nano при редактировании из меню popup.html
         if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
