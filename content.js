@@ -403,6 +403,11 @@ function getToggleContextText(el) {
 }
 
 function isAbsenceModeActive() {
+    // Основной индикатор режима журнала в МЭШ СПО
+    const modeBtn = document.querySelector('[data-test-id="JournalControlPanelMode"]');
+    if (modeBtn) {
+        return /отсутств/i.test(modeBtn.textContent || '');
+    }
     const activeSelector = [
         '.ant-radio-button-wrapper-checked',
         '.ant-segmented-item-selected',

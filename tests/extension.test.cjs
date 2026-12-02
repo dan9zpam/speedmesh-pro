@@ -458,6 +458,14 @@ test('occupied grade cells allow adding extra fast grades and absence mode disab
         </div>`);
     s.w.eval('runCoreLogic()');
     assert.equal(s.w.document.querySelectorAll('.mesh-phantom-grade').length, 0);
+
+    // Real MESH SPO JournalControlPanelMode button
+    s.w.document.body.insertAdjacentHTML('afterbegin', `<button data-test-id="JournalControlPanelMode" type="button">Отметки об отсутствии</button>`);
+    s.w.eval('runCoreLogic()');
+    assert.equal(s.w.document.querySelectorAll('.mesh-phantom-grade').length, 0);
+    s.w.document.querySelector('[data-test-id="JournalControlPanelMode"]').textContent = 'Расширенный режим';
+    s.w.eval('runCoreLogic()');
+    assert.equal(s.w.document.querySelectorAll('.mesh-phantom-grade').length, 2);
 });
 
 test('MESH Нет оценок export is an empty journal, while an unknown XLSX remains an error', async t => {
