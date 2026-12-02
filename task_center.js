@@ -230,6 +230,29 @@
                 display:flex; flex-wrap:wrap; gap:6px;
             }
             .mesh-ai-quick-grid[hidden] { display:none !important; }
+            .mesh-ai-context-line {
+                font-size:11px; color:var(--mesh-tc-muted, #475569);
+                display:flex; align-items:center; justify-content:space-between; gap:8px;
+                padding:0 2px;
+            }
+            .mesh-ai-kbd {
+                font-size:10px; padding:1px 5px; border-radius:5px;
+                border:1px solid var(--mesh-tc-glass-border, rgba(15, 23, 42, 0.14));
+                background:var(--mesh-tc-glass-btn, rgba(255, 255, 255, 0.55));
+                color:var(--mesh-tc-muted, #475569);
+                white-space:nowrap;
+            }
+            .mesh-ai-flag-row {
+                display:flex; align-items:center; justify-content:space-between; gap:6px;
+                padding:5px 7px; border-radius:8px;
+                background:var(--mesh-tc-glass-btn, rgba(255, 255, 255, 0.55));
+                border:1px solid var(--mesh-tc-glass-border, rgba(15, 23, 42, 0.1));
+                font:10px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;
+                word-break:break-all;
+            }
+            #mesh-task-center .mesh-ai-quick-btn[data-context-match="true"] {
+                border-color:var(--mesh-tc-accent, #2563eb);
+            }
             #mesh-task-center .mesh-ai-quick-btn {
                 padding:5px 11px; font-size:12px; font-weight:500; border-radius:999px;
                 background:var(--mesh-tc-glass-elevated, rgba(255, 255, 255, 0.54));
@@ -362,6 +385,26 @@
                     <button type="button" id="mesh-ai-pop-close" class="mesh-ai-pop-mini-btn" aria-label="Свернуть">×</button>
                 </div>
             </div>
+            <div id="mesh-ai-context-line" class="mesh-ai-context-line">
+                <span id="mesh-ai-context-text">Страница МЭШ</span>
+                <span class="mesh-ai-kbd">Alt+K</span>
+            </div>
+            <div id="mesh-ai-nano-guide" class="mesh-ai-glass-card" hidden>
+                <div style="font-size:12px;font-weight:600;">Как включить встроенный Gemini Nano в Chrome</div>
+                <div style="font-size:11px;color:var(--mesh-tc-muted, #475569);">1. Откройте флаг и выберите <b>Enabled BypassPerfRequirement</b>:</div>
+                <div class="mesh-ai-flag-row">
+                    <span>chrome://flags/#optimization-guide-on-device-model</span>
+                    <button type="button" class="mesh-ai-icon-sm mesh-ai-copy-flag" data-copy="chrome://flags/#optimization-guide-on-device-model">Копир.</button>
+                </div>
+                <div style="font-size:11px;color:var(--mesh-tc-muted, #475569);">2. Включите Prompt API (<b>Enabled</b>) и перезапустите Chrome:</div>
+                <div class="mesh-ai-flag-row">
+                    <span>chrome://flags/#prompt-api-for-gemini-nano</span>
+                    <button type="button" class="mesh-ai-icon-sm mesh-ai-copy-flag" data-copy="chrome://flags/#prompt-api-for-gemini-nano">Копир.</button>
+                </div>
+                <div style="display:flex;justify-content:flex-end;">
+                    <button type="button" id="mesh-ai-nano-guide-close" class="mesh-ai-pop-mini-btn">Понятно</button>
+                </div>
+            </div>
             <select id="mesh-ai-student-select" class="mesh-ai-select" hidden title="Фокус: вся группа или конкретный студент">
                 <option value="">Вся группа</option>
             </select>
@@ -398,6 +441,7 @@
                 <button type="button" id="mesh-ai-pop-copy" class="mesh-ai-pop-mini-btn">Копировать</button>
                 <button type="button" id="mesh-ai-pop-dl" class="mesh-ai-pop-mini-btn" hidden>Скачать .txt</button>
                 <button type="button" id="mesh-ai-pop-hw" class="mesh-ai-pop-mini-btn" hidden>Вставить в ДЗ</button>
+                <button type="button" id="mesh-ai-pop-clear" class="mesh-ai-pop-mini-btn" style="margin-left:auto;">Очистить</button>
             </div>
             <form class="mesh-ai-pop-form" id="mesh-ai-pop-form">
                 <input type="text" id="mesh-ai-pop-input" placeholder="Спросить или выставить оценки..." autocomplete="off">
@@ -410,6 +454,9 @@
         const aiLauncher = root.querySelector('#mesh-ai-launcher');
         const aiPopover = root.querySelector('#mesh-ai-popover');
         const aiStudentSelect = root.querySelector('#mesh-ai-student-select');
+        const aiContextText = root.querySelector('#mesh-ai-context-text');
+        const aiNanoGuide = root.querySelector('#mesh-ai-nano-guide');
+        const aiNanoGuideClose = root.querySelector('#mesh-ai-nano-guide-close');
         const aiQuickGrid = root.querySelector('#mesh-ai-quick-grid');
         const aiActionsToggle = root.querySelector('#mesh-ai-actions-toggle');
         const aiEditBtn = root.querySelector('#mesh-ai-edit-btn');
@@ -433,6 +480,7 @@
         const aiCopy = root.querySelector('#mesh-ai-pop-copy');
         const aiDl = root.querySelector('#mesh-ai-pop-dl');
         const aiHw = root.querySelector('#mesh-ai-pop-hw');
+        const aiClear = root.querySelector('#mesh-ai-pop-clear');
         const aiClose = root.querySelector('#mesh-ai-pop-close');
         const aiForm = root.querySelector('#mesh-ai-pop-form');
 
@@ -452,6 +500,35 @@
             aiCharTagsWrap.append(btn);
         });
 
+        function detectPageSection(snap) {
+            const href = String(location?.href || '').toLowerCase();
+            if (href.includes('/mentor/') || href.includes('group-management')) return 'curator';
+            if (href.includes('/schedule')) return 'schedule';
+            if (href.includes('/planning')) return 'ktp';
+            if (href.includes('/homework')) return 'homework';
+            if (snap?.students?.length > 0 || href.includes('/journal')) return 'journal';
+            return 'general';
+        }
+
+        function updateContextLine(snap) {
+            if (!aiContextText) return;
+            const section = detectPageSection(snap);
+            const count = snap?.students?.length || 0;
+            if (section === 'journal' && count > 0) {
+                aiContextText.textContent = `Журнал · ${count} студ.`;
+            } else if (section === 'schedule') {
+                aiContextText.textContent = 'Расписание · фокус на ДЗ и сводку';
+            } else if (section === 'ktp') {
+                aiContextText.textContent = 'Планирование (КТП)';
+            } else if (section === 'curator') {
+                aiContextText.textContent = 'Кураторство · должники и служебные';
+            } else if (section === 'homework') {
+                aiContextText.textContent = 'Домашние задания';
+            } else {
+                aiContextText.textContent = 'Страница МЭШ · локальный Nano';
+            }
+        }
+
         function refreshStudentsSelect() {
             const bridge = window.MeshChromeBridge;
             if (!bridge || !aiStudentSelect) return null;
@@ -468,6 +545,7 @@
             }
             if (prev && students.some(s => s.name === prev)) aiStudentSelect.value = prev;
             aiStudentSelect.hidden = students.length === 0;
+            updateContextLine(snap);
             return snap;
         }
 
@@ -486,15 +564,35 @@
             }
         }
 
+        const SECTION_PRIORITIES = {
+            schedule: ['homework', 'summary', 'table'],
+            homework: ['homework', 'summary'],
+            ktp: ['homework', 'summary', 'table'],
+            curator: ['debtors', 'memo', 'max', 'characteristic']
+        };
+
         function renderQuickGrid() {
             if (!aiQuickGrid) return;
             aiQuickGrid.innerHTML = '';
             const enabledActions = aiActions.filter(a => a.enabled);
-            for (const action of enabledActions) {
+            const section = detectPageSection();
+            const priorityIds = SECTION_PRIORITIES[section] || [];
+            const ordered = priorityIds.length > 0
+                ? enabledActions.slice().sort((a, b) => {
+                    const ia = priorityIds.indexOf(a.id);
+                    const ib = priorityIds.indexOf(b.id);
+                    if (ia !== -1 && ib !== -1) return ia - ib;
+                    if (ia !== -1) return -1;
+                    if (ib !== -1) return 1;
+                    return 0;
+                })
+                : enabledActions;
+            for (const action of ordered) {
                 const btn = document.createElement('button');
                 btn.type = 'button';
                 btn.className = 'mesh-ai-quick-btn';
                 btn.dataset.actionId = action.id;
+                if (priorityIds.includes(action.id)) btn.dataset.contextMatch = 'true';
                 btn.textContent = action.label;
                 btn.disabled = compactBusy;
                 btn.onclick = () => handleQuickAction(action);
@@ -598,8 +696,10 @@
             try {
                 const lm = window.LanguageModel || self.ai?.languageModel;
                 if (!lm || typeof lm.create !== 'function') {
-                    throw new Error('Встроенный Gemini Nano не включён в Chrome (chrome://flags/#prompt-api-for-gemini-nano).');
+                    if (aiNanoGuide) aiNanoGuide.hidden = false;
+                    throw new Error('Встроенный Gemini Nano ещё не включён в Chrome. Следуйте 2 шагам выше.');
                 }
+                if (aiNanoGuide) aiNanoGuide.hidden = true;
                 const bridge = window.MeshChromeBridge;
                 const systemPrompt = bridge ? bridge.buildSystemPrompt(curatorGroups) : 'Отвечай кратко на русском языке.';
                 if (compactNanoSession && (resetSession || (compactNanoSession.inputQuota > 0 && compactNanoSession.inputUsage / compactNanoSession.inputQuota > 0.75))) {
@@ -752,6 +852,7 @@
                 drawer.hidden = true;
                 launcher.setAttribute('aria-expanded', 'false');
                 refreshStudentsSelect();
+                renderQuickGrid();
                 setTimeout(() => aiInput?.focus(), 30);
             }
         }
@@ -941,6 +1042,29 @@
             aiHw.textContent = r?.ok ? 'Вставлено в ДЗ' : (r?.error || 'Скопировано');
             setTimeout(() => { aiHw.textContent = 'Вставить в ДЗ'; }, 2200);
         };
+        if (aiClear) {
+            aiClear.onclick = () => {
+                aiReply.hidden = true;
+                aiReply.textContent = '';
+                aiReply.dataset.rawText = '';
+                if (aiReplyBar) aiReplyBar.hidden = true;
+                if (aiNanoGuide) aiNanoGuide.hidden = true;
+                setQuickActionsVisible(true);
+            };
+        }
+        if (aiNanoGuideClose && aiNanoGuide) {
+            aiNanoGuideClose.onclick = () => { aiNanoGuide.hidden = true; };
+        }
+        root.querySelectorAll('.mesh-ai-copy-flag').forEach(btn => {
+            btn.onclick = () => {
+                const val = btn.dataset.copy;
+                if (!val) return;
+                navigator.clipboard?.writeText(val).then(() => {
+                    btn.textContent = 'Готово';
+                    setTimeout(() => { btn.textContent = 'Копир.'; }, 1200);
+                });
+            };
+        });
 
         aiForm.addEventListener('submit', (e) => {
             e.preventDefault();
@@ -951,6 +1075,21 @@
         });
         aiClose.onclick = () => setCompactOpen(false);
         aiLauncher.onclick = () => setCompactOpen(aiPopover.hidden);
+
+        // Глобальная горячая клавиша Alt+K для мгновенного открытия/закрытия MeshChrome AI
+        document.addEventListener('keydown', (e) => {
+            if (e.altKey && !e.ctrlKey && !e.metaKey && (e.code === 'KeyK' || String(e.key || '').toLowerCase() === 'k')) {
+                e.preventDefault();
+                setCompactOpen(aiPopover.hidden);
+            }
+        });
+        // Light-dismiss: закрытие всплывающих панелей кликом вне центра задач
+        document.addEventListener('mousedown', (e) => {
+            if (!root?.isConnected) return;
+            if (root.contains(e.target)) return;
+            if (!aiPopover.hidden) setCompactOpen(false);
+            if (!drawer.hidden) setOpen(false);
+        });
 
         drawer = root.querySelector('#mesh-task-drawer');
         list = root.querySelector('#mesh-task-list');

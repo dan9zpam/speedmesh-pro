@@ -266,6 +266,63 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     // --- МАШИНА ВРЕМЕНИ (Подмена даты) ---
+    // Переключение вкладок меню (Главное / Внешний вид / Инструменты)
+    const tabBtns = Array.from(document.querySelectorAll('.tab-btn[data-tab]'));
+    const tabPanels = Array.from(document.querySelectorAll('.tab-panel[data-panel]'));
+    function activateTab(tabId) {
+        tabBtns.forEach(btn => {
+            const active = btn.dataset.tab === tabId;
+            btn.classList.toggle('active', active);
+            btn.setAttribute('aria-selected', String(active));
+        });
+        tabPanels.forEach(panel => {
+            panel.classList.toggle('active', panel.dataset.panel === tabId);
+        });
+    }
+    tabBtns.forEach(btn => {
+        btn.addEventListener('click', () => activateTab(btn.dataset.tab));
+    });
+
+    // Быстрые профили настроек
+    const PROFILE_PRESETS = {
+        minimal: {
+            label: 'Минимальный',
+            settings: {
+                autoGrader: false, highlightGrades: true, calculatorMode: false, stickyMode: true,
+                ktpModule: false, timerMode: true, randomizerMode: false, calcAttendance: false, visitsScanner: false
+            }
+        },
+        teacher: {
+            label: 'Преподаватель',
+            settings: {
+                autoGrader: true, highlightGrades: true, calculatorMode: true, stickyMode: true,
+                ktpModule: true, timerMode: true, randomizerMode: true, calcAttendance: false, visitsScanner: false
+            }
+        },
+        curator: {
+            label: 'Куратор',
+            settings: {
+                autoGrader: true, highlightGrades: true, calculatorMode: true, stickyMode: true,
+                ktpModule: true, timerMode: true, randomizerMode: true, calcAttendance: true, visitsScanner: true
+            }
+        }
+    };
+    const presetBtns = Array.from(document.querySelectorAll('.preset-pill[data-profile]'));
+    presetBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+            const preset = PROFILE_PRESETS[btn.dataset.profile];
+            if (!preset) return;
+            presetBtns.forEach(b => b.classList.toggle('active', b === btn));
+            chrome.storage.sync.set(preset.settings, () => {
+                Object.entries(preset.settings).forEach(([k, val]) => {
+                    if (uiElements[k]) uiElements[k].checked = val;
+                });
+                notifyContentScript({ action: 'updateSettings', settings: preset.settings });
+                showToast(`Профиль «${preset.label}» применён`);
+            });
+        });
+    });
+
     const dateInput = document.getElementById('fakeDate');
     const saveDateBtn = document.getElementById('saveDateBtn');
     const resetDateBtn = document.getElementById('resetDateBtn');

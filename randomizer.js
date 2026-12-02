@@ -62,15 +62,21 @@
         btn.id = 'mesh-randomizer-btn';
         
         btn.style.cssText = `
-            position: fixed; bottom: 30px; left: 30px; background: rgba(20, 25, 30, 0.65); backdrop-filter: blur(16px);
-            color: white; border: 1px solid rgba(255,255,255,0.15); border-radius: 16px;
-            padding: 12px 24px; font-size: 14px; font-weight: bold;
-            font-family: "Segoe UI", sans-serif; box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            position: fixed; bottom: 10px; left: 16px;
+            background: var(--mesh-tc-glass-bg, rgba(255, 255, 255, 0.74));
+            backdrop-filter: blur(22px) saturate(185%);
+            -webkit-backdrop-filter: blur(22px) saturate(185%);
+            color: var(--mesh-tc-text, #0f172a);
+            border: 1px solid var(--mesh-tc-glass-border, rgba(15, 23, 42, 0.14));
+            border-radius: 999px;
+            padding: 0 15px; height: 36px; font-size: 12px; font-weight: 600;
+            font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
+            box-shadow: 0 8px 26px var(--mesh-tc-shadow, rgba(15, 23, 42, 0.14)), inset 0 1px 0 var(--mesh-tc-glass-highlight, rgba(255, 255, 255, 0.92));
             cursor: pointer; z-index: 2147483646; display: flex; align-items: center; justify-content: center;
-            gap: 10px; transition: all 0.3s ease; user-select: none;
+            gap: 8px; transition: border-color 0.16s ease, transform 0.14s ease; user-select: none;
         `;
         
-        btn.innerHTML = `<span id="mesh-randomizer-text" style="pointer-events: none; display: flex; gap: 10px;"><span>🎲</span> Кого спросить?</span>`;
+        btn.innerHTML = `<span id="mesh-randomizer-text" style="pointer-events: none; display: flex; align-items: center; gap: 6px;">Кого спросить?</span>`;
         
         btn.onmouseover = () => { btn.style.transform = 'scale(1.05)'; };
         btn.onmouseout = () => { btn.style.transform = 'scale(1)';  };

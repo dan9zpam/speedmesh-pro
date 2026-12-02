@@ -237,17 +237,17 @@
         const panel = document.createElement('div');
         panel.id = 'speedmesh-mentor-panel';
         panel.dataset.groups = groupsStr || '';
-        panel.style.cssText = "position:fixed; bottom:20px; left:20px; z-index:9999999; background:rgba(20, 25, 30, 0.85); border: 1px solid #9b59b6; color:white; padding:15px; border-radius:12px; display:flex; flex-direction:column; gap:10px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); backdrop-filter: blur(10px); font-family: sans-serif;";
+        panel.style.cssText = "position:fixed; bottom:16px; left:16px; z-index:9999999; width:260px; background:var(--mesh-tc-glass-bg, rgba(255, 255, 255, 0.76)); border:1px solid var(--mesh-tc-glass-border, rgba(15, 23, 42, 0.14)); color:var(--mesh-tc-text, #0f172a); padding:13px 14px; border-radius:18px; display:flex; flex-direction:column; gap:8px; box-shadow:0 16px 42px var(--mesh-tc-shadow, rgba(15, 23, 42, 0.16)), inset 0 1px 0 var(--mesh-tc-glass-highlight, rgba(255, 255, 255, 0.92)); backdrop-filter:blur(24px) saturate(185%); -webkit-backdrop-filter:blur(24px) saturate(185%); font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',system-ui,sans-serif;";
         
         let title = document.createElement('div');
-        title.innerHTML = `📚 Журналы куратора <br><span style="font-size:11px; color:#bdc3c7;">Найдено групп: ${groups.length}</span>`;
-        title.style.cssText = "font-size:14px; font-weight:bold; color:#9b59b6; text-align:center; border-bottom:1px solid rgba(255,255,255,0.1); padding-bottom:5px;";
+        title.innerHTML = `Журналы куратора<div style="font-size:11px; font-weight:500; color:var(--mesh-tc-muted, #475569); margin-top:2px;">Найдено групп: ${groups.length}</div>`;
+        title.style.cssText = "font-size:13px; font-weight:700; color:var(--mesh-tc-text, #0f172a); text-align:center; border-bottom:1px solid var(--mesh-tc-glass-border, rgba(15, 23, 42, 0.1)); padding-bottom:7px;";
         panel.appendChild(title);
 
         if (groups.length > 0) {
             let btn = document.createElement('button');
-            btn.innerText = '⬇️ Скачать все журналы (' + groups.length + ')';
-            btn.style.cssText = "background:#27ae60; color:white; border:none; padding:8px 12px; border-radius:6px; cursor:pointer; font-weight:bold; transition:0.2s;";
+            btn.innerText = 'Скачать все журналы (' + groups.length + ')';
+            btn.style.cssText = "background:var(--mesh-tc-glass-btn, rgba(255,255,255,0.68)); color:var(--mesh-tc-text, #0f172a); border:1px solid var(--mesh-tc-glass-border, rgba(15,23,42,0.14)); padding:8px 12px; border-radius:10px; cursor:pointer; font-size:12px; font-weight:600; transition:border-color 0.15s;";
             btn.onmouseover = () => btn.style.transform = 'scale(1.05)';
             btn.onmouseout = () => btn.style.transform = 'scale(1)';
             
@@ -333,16 +333,16 @@
 
             let summaryBtn = document.createElement('button');
             summaryBtn.id = 'mesh-mentor-summary-btn';
-            summaryBtn.innerText = '📊 Сводная ведомость группы';
-            summaryBtn.style.cssText = "background:#8e44ad; color:white; border:none; padding:8px 12px; border-radius:6px; cursor:pointer; font-weight:bold; transition:0.2s; box-shadow:0 4px 12px rgba(142,68,173,0.3);";
-            summaryBtn.onmouseover = () => summaryBtn.style.transform = 'scale(1.05)';
-            summaryBtn.onmouseout = () => summaryBtn.style.transform = 'scale(1)';
+            summaryBtn.innerText = 'Сводная ведомость группы';
+            summaryBtn.style.cssText = "background:var(--mesh-tc-glass-accent-soft, rgba(37,99,235,0.14)); color:var(--mesh-tc-text, #0f172a); border:1px solid var(--mesh-tc-accent, #2563eb); padding:8px 12px; border-radius:10px; cursor:pointer; font-size:12px; font-weight:600; transition:opacity 0.15s;";
+            summaryBtn.onmouseover = () => summaryBtn.style.opacity = '0.88';
+            summaryBtn.onmouseout = () => summaryBtn.style.opacity = '1';
             summaryBtn.onclick = () => triggerSummaryFromAnywhere(summaryBtn);
             panel.appendChild(summaryBtn);
 
             let listBtn = document.createElement('button');
-            listBtn.innerText = '📋 Список предметов (' + groups.length + ')';
-            listBtn.style.cssText = "background:#34495e; color:white; border:none; padding:6px 12px; border-radius:6px; cursor:pointer; font-size:12px; font-weight:600; transition:0.2s;";
+            listBtn.innerText = 'Список предметов (' + groups.length + ')';
+            listBtn.style.cssText = "background:var(--mesh-tc-glass-btn, rgba(255,255,255,0.58)); color:var(--mesh-tc-text, #0f172a); border:1px solid var(--mesh-tc-glass-border, rgba(15,23,42,0.14)); padding:7px 12px; border-radius:10px; cursor:pointer; font-size:12px; font-weight:600; transition:0.15s;";
             listBtn.onclick = () => {
                 let existingModal = document.getElementById('mesh-mentor-groups-modal');
                 if (existingModal) { existingModal.remove(); return; }
@@ -369,13 +369,13 @@
             panel.appendChild(listBtn);
         } else {
             let info = document.createElement('div');
-            info.innerHTML = "<i>Выберите группу или нажмите «Сводная ведомость» в расширении...</i>";
-            info.style.cssText = "font-size:12px; color:#bdc3c7; text-align:center;";
+            info.textContent = "Выберите группу или откройте сводную ведомость.";
+            info.style.cssText = "font-size:11px; color:var(--mesh-tc-muted, #475569); text-align:center; line-height:1.4;";
             panel.appendChild(info);
 
             let fetchBtn = document.createElement('button');
-            fetchBtn.innerText = '📊 Сводная ведомость';
-            fetchBtn.style.cssText = "background:#8e44ad; color:white; border:none; padding:8px 12px; border-radius:6px; cursor:pointer; font-weight:bold; transition:0.2s;";
+            fetchBtn.innerText = 'Сводная ведомость';
+            fetchBtn.style.cssText = "background:var(--mesh-tc-glass-accent-soft, rgba(37,99,235,0.14)); color:var(--mesh-tc-text, #0f172a); border:1px solid var(--mesh-tc-accent, #2563eb); padding:8px 12px; border-radius:10px; cursor:pointer; font-size:12px; font-weight:600; transition:opacity 0.15s;";
             fetchBtn.onclick = () => triggerSummaryFromAnywhere(fetchBtn);
             panel.appendChild(fetchBtn);
         }

@@ -724,5 +724,26 @@ test('Liquid Glass bottom hub toggles without sidePanel, edits/reorders/adds cus
     // 4. Second click closes the hub
     aiLauncher.click();
     assert.equal(aiPopover.hidden, true);
+
+    // 5. Alt+K toggles the hub open, clicking outside (light-dismiss) closes it
+    doc.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'k', code: 'KeyK', altKey: true, bubbles: true }));
+    assert.equal(aiPopover.hidden, false);
+    doc.body.dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true }));
+    assert.equal(aiPopover.hidden, true);
+
+    // Context line & Nano setup guide exist
+    assert.ok(doc.getElementById('mesh-ai-context-line'));
+    assert.ok(doc.getElementById('mesh-ai-nano-guide'));
+    assert.ok(doc.getElementById('mesh-ai-pop-clear'));
+
+    // Popup has 3 tabs and 3 quick profile presets
+    const popupHtml = fs.readFileSync(path.join(__dirname, '..', 'popup.html'), 'utf8');
+    assert.match(popupHtml, /data-tab="main"/);
+    assert.match(popupHtml, /data-tab="appearance"/);
+    assert.match(popupHtml, /data-tab="tools"/);
+    assert.match(popupHtml, /data-profile="minimal"/);
+    assert.match(popupHtml, /data-profile="teacher"/);
+    assert.match(popupHtml, /data-profile="curator"/);
+
     dom.window.close();
 });

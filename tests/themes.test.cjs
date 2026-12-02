@@ -340,7 +340,7 @@ test('popup.html and timer.js expose matching crimson theme presets', () => {
     const timerJs = fs.readFileSync(path.join(__dirname, '../timer.js'), 'utf8');
 
     assert.ok(popupHtml.includes('body[data-theme="crimson"]'));
-    assert.ok(popupHtml.includes('<option value="crimson"> Чёрно-красная (Crimson)</option>'));
+    assert.ok(popupHtml.includes('<option value="crimson">Чёрно-красная (Crimson)</option>'));
     assert.ok(timerJs.includes('crimson: {'));
     assert.ok(timerJs.includes('<option value="crimson">Чёрно-красная (Crimson)</option>'));
 });
