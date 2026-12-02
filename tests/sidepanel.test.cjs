@@ -736,14 +736,12 @@ test('Liquid Glass bottom hub toggles without sidePanel, edits/reorders/adds cus
     assert.ok(doc.getElementById('mesh-ai-nano-guide'));
     assert.ok(doc.getElementById('mesh-ai-pop-clear'));
 
-    // Popup has 3 tabs and 3 quick profile presets
+    // Popup has 3 tabs and no profile presets
     const popupHtml = fs.readFileSync(path.join(__dirname, '..', 'popup.html'), 'utf8');
     assert.match(popupHtml, /data-tab="main"/);
     assert.match(popupHtml, /data-tab="appearance"/);
     assert.match(popupHtml, /data-tab="tools"/);
-    assert.match(popupHtml, /data-profile="minimal"/);
-    assert.match(popupHtml, /data-profile="teacher"/);
-    assert.match(popupHtml, /data-profile="curator"/);
+    assert.ok(!popupHtml.includes('data-profile='));
 
     dom.window.close();
 });

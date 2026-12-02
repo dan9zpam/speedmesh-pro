@@ -408,6 +408,48 @@ test('a confirmed grade in a nested markCell cannot be selected for a duplicate 
     assert.equal(cell.hasAttribute('data-robot-target-grade'), false);
 });
 
+test('occupied grade cells allow adding extra fast grades and absence mode disables fast grades', async t => {
+    const s = setup(t);
+    s.w.document.body.innerHTML = `
+        <button id="abs-toggle" aria-pressed="false">Отметка об отсутствии</button>
+        <table>
+            <tr>
+                <td>Иванов Иван</td>
+                <td data-test-component="markCell-1_100_200">5</td>
+                <td data-test-component="markCell-2_100_200">н</td>
+                <td data-test-component="markCell-3_100_200"></td>
+            </tr>
+        </table>`;
+    s.load('task_center.js'); s.load('content.js'); s.tick(50);
+
+    const occupied = s.w.document.querySelector('[data-test-component="markCell-1_100_200"]');
+    const absenceCell = s.w.document.querySelector('[data-test-component="markCell-2_100_200"]');
+    const emptyCell = s.w.document.querySelector('[data-test-component="markCell-3_100_200"]');
+
+    // Occupied grade cell gets a compact extra phantom button; absence cell does not
+    const extraPh = occupied.querySelector('.mesh-phantom-grade');
+    assert(extraPh, 'occupied grade cell should have an extra fast-grade button');
+    assert.equal(extraPh.classList.contains('mesh-phantom-extra'), true);
+    assert.equal(absenceCell.querySelector('.mesh-phantom-grade'), null);
+    assert(emptyCell.querySelector('.mesh-phantom-grade'));
+
+    // Clicking the extra phantom selects a grade for submission
+    extraPh.dispatchEvent(new s.w.MouseEvent('mousedown', { bubbles: true, button: 0 }));
+    assert.equal(extraPh.dataset.active, 'true');
+    assert.equal(extraPh.classList.contains('mesh-phantom-extra'), true);
+
+    // Turning on «Отметка об отсутствии» immediately removes all fast-grade phantoms
+    const absToggle = s.w.document.getElementById('abs-toggle');
+    absToggle.setAttribute('aria-pressed', 'true');
+    s.w.eval('runCoreLogic()');
+    assert.equal(s.w.document.querySelectorAll('.mesh-phantom-grade').length, 0);
+
+    // Turning absence mode back off restores fast-grade phantoms
+    absToggle.setAttribute('aria-pressed', 'false');
+    s.w.eval('runCoreLogic()');
+    assert.equal(s.w.document.querySelectorAll('.mesh-phantom-grade').length, 2);
+});
+
 test('MESH Нет оценок export is an empty journal, while an unknown XLSX remains an error', async t => {
     const s = setup(t), api = summary(s);
     const empty = await workbook(`<row r="1">${str('A1', 'Нет оценок')}</row>`);

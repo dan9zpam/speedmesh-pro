@@ -270,6 +270,8 @@ function injectMainCSS() {
     style.innerHTML = `
         .mesh-phantom-grade { background-color: #3498db !important; color: white !important; border-radius: 4px !important; padding: 3px 7px !important; font-weight: bold !important; font-size: 11px !important; box-shadow: 0 0 10px rgba(52, 152, 219, 0.6) !important; position: absolute !important; top: 50% !important; left: 50% !important; transform: translate(-50%, -50%) !important; z-index: 10 !important; cursor: pointer; user-select: none; }
         .mesh-phantom-grade:hover { transform: translate(-50%, -50%) scale(1.15) !important; }
+        .mesh-phantom-extra { top: 2px !important; right: 2px !important; left: auto !important; transform: none !important; padding: 1px 5px !important; font-size: 10px !important; line-height: 1.2 !important; }
+        .mesh-phantom-extra:hover { transform: scale(1.12) !important; }
         .mesh-phantom-dormant { background-color: transparent !important; color: transparent !important; box-shadow: none !important; border: 1px dashed rgba(52, 152, 219, 0.4) !important; opacity: 0; transition: 0.2s; }
         td:hover .mesh-phantom-dormant, [data-test-component]:hover .mesh-phantom-dormant { opacity: 1; color: #3498db !important; background-color: rgba(52, 152, 219, 0.1) !important; }
         th.mesh-col-selectable { cursor: cell !important; box-shadow: inset 0 0 0 3px #3498db !important; background-color: rgba(52, 152, 219, 0.1) !important; transition: 0.2s; position: relative !important; }
@@ -384,14 +386,48 @@ function getSuggestedFromRow(row) {
 }
 
 function isAbsenceModeActive() {
-    const activeToggles = document.querySelectorAll('.ant-radio-button-wrapper-checked, .ant-segmented-item-selected');
+    const activeSelector = [
+        '.ant-radio-button-wrapper-checked',
+        '.ant-segmented-item-selected',
+        '.ant-switch-checked',
+        '[aria-pressed="true"]',
+        '[aria-checked="true"]',
+        '[aria-selected="true"]',
+        '[data-active="true"]',
+        'button[class*="active"]',
+        'button[class*="Active"]',
+        'button[class*="selected"]',
+        'button[class*="Selected"]',
+        'label[class*="active"]',
+        'label[class*="checked"]'
+    ].join(', ');
+    const activeToggles = document.querySelectorAll(activeSelector);
     for (let toggle of activeToggles) {
-        const text = toggle.innerText ? toggle.innerText.toLowerCase() : '';
-        if (text.includes('отсутстви')) return true;
+        if (toggle.closest('#mesh-task-center, #mesh-bottom-dock')) continue;
+        const text = (toggle.textContent || toggle.getAttribute('aria-label') || '').toLowerCase();
+        if (text.includes('отсутств')) return true;
         if (text.includes('расширенный')) return false;
+    }
+    const checkedInputs = document.querySelectorAll('input[type="checkbox"]:checked, input[type="radio"]:checked');
+    for (let input of checkedInputs) {
+        if (input.closest('#mesh-task-center, #mesh-bottom-dock')) continue;
+        const holder = input.closest('label, button, [role="switch"], [role="radio"]') || input.parentElement;
+        const text = (holder?.textContent || input.getAttribute('aria-label') || '').toLowerCase();
+        if (text.includes('отсутств')) return true;
     }
     return false;
 }
+
+let absenceClickSyncTimer = null;
+document.addEventListener('click', (e) => {
+    if (!window.location.href.includes('/journal')) return;
+    if (e.target?.closest?.('.mesh-phantom-grade, #mesh-task-center, #mesh-bottom-dock')) return;
+    if (absenceClickSyncTimer) clearTimeout(absenceClickSyncTimer);
+    absenceClickSyncTimer = setTimeout(() => {
+        absenceClickSyncTimer = null;
+        if (!isRobotActive) runCoreLogic();
+    }, 60);
+}, { passive: true });
 
 function runCoreLogic() {
     // ⚡ МЯГКАЯ ПРИВЯЗКА (учитываем изменения URL в МЭШ)
@@ -435,23 +471,34 @@ function runCoreLogic() {
         if (cells.length === 0) cells = Array.from(row.querySelectorAll('[data-test-component*="markCell"]')).map(mc => mc.parentElement);
         
         cells.forEach(c => {
-            let hasRealContent = !!c.querySelector('.api-success-badge');
+            const hasJustSubmitted = !!c.querySelector('.api-success-badge');
             let markCell = c.hasAttribute('data-test-component') ? c : c.querySelector('[data-test-component*="markCell"]');
+            let hasBlockingContent = hasJustSubmitted;
+            let hasExistingGrade = false;
+
             if (markCell) {
                 let gradeContent = markCell;
                 if (markCell.querySelector('.mesh-phantom-grade')) {
                     gradeContent = markCell.cloneNode(true);
                     gradeContent.querySelectorAll('.mesh-phantom-grade').forEach(node => node.remove());
                 }
-                if (/[2-5НнБбОо]/.test(gradeContent.textContent)) hasRealContent = true;
+                const cellText = (gradeContent.textContent || '').trim();
+                // Пропуски (н/б/о) не перекрываем быстрой оценкой
+                if (/[НнБбОо]/.test(cellText)) {
+                    hasBlockingContent = true;
+                } else if (/[2-5]/.test(cellText)) {
+                    const gradeTokens = cellText.match(/[2-5]/g) || [];
+                    if (gradeTokens.length >= 3) hasBlockingContent = true;
+                    else hasExistingGrade = true;
+                }
             } else {
                 for (let node of c.childNodes) {
-                    if (node.nodeType === 3 && node.nodeValue.trim() !== '') { hasRealContent = true; break; }
-                    if (node.nodeType === 1 && !node.classList.contains('mesh-phantom-grade') && node.textContent.trim() !== '') { hasRealContent = true; break; }
+                    if (node.nodeType === 3 && node.nodeValue.trim() !== '') { hasBlockingContent = true; break; }
+                    if (node.nodeType === 1 && !node.classList.contains('mesh-phantom-grade') && node.textContent.trim() !== '') { hasBlockingContent = true; break; }
                 }
             }
 
-            if (hasRealContent) {
+            if (hasBlockingContent) {
                 let existing = c.querySelector('.mesh-phantom-grade');
                 if (existing) existing.remove(); c.removeAttribute('data-robot-target-grade'); return;
             }
@@ -461,11 +508,19 @@ function runCoreLogic() {
             let targetForPhantom = c; // КРЕПИМ К TD, Т.К. markCell МОЖЕТ БЫТЬ 0x0
             let ph = targetForPhantom.querySelector('.mesh-phantom-grade');
             if (!ph) {
-                ph = document.createElement('div'); ph.className = 'mesh-phantom-grade mesh-phantom-dormant'; ph.textContent = '+'; ph.dataset.active = 'false'; 
+                ph = document.createElement('div');
+                ph.dataset.active = 'false';
+                ph.dataset.extra = hasExistingGrade ? 'true' : 'false';
+                ph.className = 'mesh-phantom-grade mesh-phantom-dormant' + (hasExistingGrade ? ' mesh-phantom-extra' : '');
+                ph.textContent = '+';
+                ph.title = hasExistingGrade ? 'Добавить ещё оценку в эту клетку' : 'Поставить оценку';
                 ph.style.pointerEvents = 'auto'; // Гарантируем кликабельность
                 ph.style.zIndex = '2147483647'; // Поверх любых прозрачных щитов МЭШ
                 if (window.getComputedStyle(targetForPhantom).position === 'static') targetForPhantom.style.position = 'relative';
                 targetForPhantom.appendChild(ph);
+            } else {
+                ph.dataset.extra = hasExistingGrade ? 'true' : 'false';
+                ph.classList.toggle('mesh-phantom-extra', hasExistingGrade);
             }
             if (ph.dataset.active === 'true') activePhantomsCount++;
         });
@@ -476,7 +531,9 @@ function runCoreLogic() {
 
 function updatePhantomVisuals(ph, cell) {
     let isActive = ph.dataset.active === 'true';
-    ph.className = 'mesh-phantom-grade ' + (isActive ? '' : 'mesh-phantom-dormant'); ph.textContent = isActive ? ph.dataset.grade : '+';
+    let isExtra = ph.dataset.extra === 'true';
+    ph.className = 'mesh-phantom-grade' + (isActive ? '' : ' mesh-phantom-dormant') + (isExtra ? ' mesh-phantom-extra' : '');
+    ph.textContent = isActive ? ph.dataset.grade : '+';
     if (isActive) cell.dataset.robotTargetGrade = ph.dataset.grade; else cell.removeAttribute('data-robot-target-grade');
 }
 
