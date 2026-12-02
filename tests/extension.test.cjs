@@ -522,6 +522,18 @@ test('students with fewer than 4 grades show an exclamation badge next to their 
     s.w.document.getElementById('p4').textContent = '5';
     s.w.eval('highlightLowGradeCountStudents()');
     assert.equal(s.w.document.querySelector('#r3 .mesh-low-marks-badge'), null);
+
+    // Locked / non-markCell columns, multi-mark cells, and absence+grade cells are all counted accurately
+    s.w.document.querySelector('tbody').insertAdjacentHTML('beforeend', `
+        <tr id="r_complex">
+            <td><span>Морозов Олег</span></td>
+            <td>5</td>
+            <td><div data-test-id="markCell-4_1_0"><div>5</div><div>4</div></div></td>
+            <td><div data-test-id="markCell-4_2_0"><div>н</div><div>4</div></div></td>
+            <td>4,50</td>
+        </tr>`);
+    s.w.eval('highlightLowGradeCountStudents()');
+    assert.equal(s.w.document.querySelector('#r_complex .mesh-low-marks-badge'), null, '4 grades across locked, multi-mark and absence+grade cells should NOT show badge');
 });
 
 test('MESH Нет оценок export is an empty journal, while an unknown XLSX remains an error', async t => {

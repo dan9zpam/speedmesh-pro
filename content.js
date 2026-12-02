@@ -289,35 +289,58 @@ function colorizeAverageGrades() {
     });
 }
 
+function countMarksInCell(cell) {
+    if (!cell || cell.classList?.contains('mesh-avg-cell') || cell.classList?.contains('mesh-sticky-avg')) return 0;
+    const clone = cell.cloneNode(true);
+    clone.querySelectorAll('.mesh-phantom-grade, .api-error-badge, .visually-hidden, [aria-hidden="true"], [style*="display: none"]').forEach(n => n.remove());
+    const fullText = (clone.textContent || '').replace(/\s+/g, ' ').trim();
+    if (!fullText || fullText === '+' || fullText === '-' || fullText === '—' || /^\d[.,]\d{1,2}$/.test(fullText)) return 0;
+
+    // Если внутри ячейки (или markCell) несколько отдельных обёрток-оценок (например <div>5</div><div>4</div>)
+    const innerHost = clone.querySelector(MARK_CELL_SEL) || clone;
+    const directBlocks = Array.from(innerHost.children).filter(el => {
+        const t = (el.textContent || '').trim();
+        return t && !/^[нбНоу]+$/i.test(t) && /[2-5]/.test(t);
+    });
+    if (directBlocks.length >= 2) {
+        // Проверяем, не является ли второй блок просто индексом веса (sub / weight)
+        const isSingleWeighted = directBlocks.length === 2 &&
+            /^[2-5]$/.test((directBlocks[0].textContent || '').trim()) &&
+            (directBlocks[1].tagName === 'SUB' || /weight|coef|index/i.test(String(directBlocks[1].className || '')));
+        if (isSingleWeighted) return 1;
+        return directBlocks.length;
+    }
+
+    // Очищаем пропуски и служебные буквы (нб, ну, н, б, о, к), не теряя оценки рядом с ними
+    const subscriptMap = { '₁': '1', '₂': '2', '₃': '3', '₄': '4', '₅': '5', '₆': '6', '₇': '7', '₈': '8', '₉': '9' };
+    const normalized = fullText
+        .replace(/[₁₂₃₄₅₆₇₈₉]/g, ch => subscriptMap[ch] || '')
+        .replace(/н[буп]|(?<![а-яё])[нбоук](?![а-яё])/gi, ' ')
+        .replace(/[кК]/g, ' ')
+        .trim();
+    if (!normalized) return 0;
+
+    let count = 0;
+    const tokens = normalized.split(/[\s,;\/]+/).filter(Boolean);
+    for (const tok of tokens) {
+        if (/^\d[.,]\d{1,2}$/.test(tok)) continue;
+        if (/^[2-5][1-5]?$/.test(tok)) {
+            count++;
+        } else {
+            // Слипшиеся оценки без пробела (например "545" или "5241")
+            const pairs = tok.match(/[2-5][1-3]?/g);
+            if (pairs) count += pairs.length;
+        }
+    }
+    return count;
+}
+
 function countRowGrades(row) {
     let total = 0;
-    const markNodes = Array.from(row.querySelectorAll(MARK_CELL_SEL));
-    const cellsToScan = markNodes.length > 0
-        ? markNodes
-        : Array.from(row.children).slice(1, -1).filter(el => el.tagName === 'TD');
-
-    for (const cell of cellsToScan) {
-        let raw = '';
-        if (cell.querySelector('.mesh-phantom-grade, .api-error-badge')) {
-            const clone = cell.cloneNode(true);
-            clone.querySelectorAll('.mesh-phantom-grade, .api-error-badge').forEach(n => n.remove());
-            raw = (clone.textContent || '').trim();
-        } else {
-            raw = (cell.textContent || '').trim();
-        }
-        if (!raw || raw === '+' || /^\d[.,]\d{1,2}$/.test(raw)) continue;
-        // Используем точный парсер оценок (веса 52, 5к и пропуски н/б), если доступен
-        if (window.MeshChromeBridge?.parseMarkCellTokens) {
-            const parsed = window.MeshChromeBridge.parseMarkCellTokens(cell);
-            total += (parsed?.foundMarks?.length || 0);
-            continue;
-        }
-        // Фоллбек без bridge: игнорируем н/б/о, считаем отдельные оценки 2-5 (52/5к = 1 оценка)
-        const tokens = raw.split(/[\s,;]+/).filter(Boolean);
-        for (const t of tokens) {
-            if (/^[нбНоу]/i.test(t)) continue;
-            if (/^[2-5](?:[1-5кК])?$/.test(t)) total++;
-        }
+    const tds = Array.from(row.children).filter(el => el.tagName === 'TD');
+    // Пропускаем первый столбец (ФИО) и сканируем все остальные td строки (включая заблокированные/без markCell)
+    for (let i = 1; i < tds.length; i++) {
+        total += countMarksInCell(tds[i]);
     }
     return total;
 }
