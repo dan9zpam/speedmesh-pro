@@ -730,7 +730,7 @@
         ::-webkit-scrollbar-thumb:hover { background: ${p.thumbHover}; }
 
         /* 14. Центр задач, нижний док и плавающие Liquid Glass виджеты */
-        #mesh-bottom-dock, #mesh-task-center, #speedmesh-mentor-panel, #mesh-randomizer-btn {
+        #mesh-bottom-dock, #mesh-task-center, #speedmesh-mentor-panel, #mesh-randomizer-btn, #mesh-low-marks-popover {
             --mesh-tc-text: ${p.text};
             --mesh-tc-surface: ${p.surface};
             --mesh-tc-elevated: ${p.elevated};

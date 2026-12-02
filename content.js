@@ -119,7 +119,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 document.addEventListener('click', (e) => {
-    if (isRobotActive) return;
+    if (isRobotActive || e.target?.closest?.('.mesh-low-marks-badge, #mesh-low-marks-popover')) return;
 
     const cell = e.target.closest('td, th, [role="gridcell"], [role="rowheader"]');
     
@@ -289,21 +289,75 @@ function colorizeAverageGrades() {
     });
 }
 
+function buildJournalColumnDateMap() {
+    const map = [];
+    const headerRows = Array.from(document.querySelectorAll('thead tr'));
+    if (headerRows.length === 0) return map;
+
+    const monthRe = /^(январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр|октябр|ноябр|декабр)/i;
+    const grid = [];
+    for (let r = 0; r < headerRows.length; r++) {
+        grid[r] = grid[r] || [];
+        let col = 0;
+        const cells = Array.from(headerRows[r].children).filter(el => el.tagName === 'TH' || el.tagName === 'TD');
+        for (const cell of cells) {
+            while (grid[r][col]) col++;
+            const rs = Math.max(1, parseInt(cell.getAttribute('rowspan') || '1', 10) || 1);
+            const cs = Math.max(1, parseInt(cell.getAttribute('colspan') || '1', 10) || 1);
+            const txt = (cell.textContent || '').replace(/\s+/g, ' ').trim();
+            for (let dr = 0; dr < rs; dr++) {
+                grid[r + dr] = grid[r + dr] || [];
+                for (let dc = 0; dc < cs; dc++) {
+                    grid[r + dr][col + dc] = txt;
+                }
+            }
+            col += cs;
+        }
+    }
+    const maxCols = grid.reduce((m, row) => Math.max(m, row ? row.length : 0), 0);
+    for (let c = 0; c < maxCols; c++) {
+        let month = '';
+        let label = '';
+        for (let r = 0; r < grid.length; r++) {
+            const val = (grid[r] && grid[r][c]) || '';
+            if (!val) continue;
+            if (monthRe.test(val)) month = val;
+            else label = val;
+        }
+        map[c] = month && label && !label.toLowerCase().includes(month.toLowerCase().slice(0, 3))
+            ? `${label} (${month})`
+            : (label || month || `Урок ${c}`);
+    }
+    return map;
+}
+
 function countMarksInCell(cell) {
     if (!cell || cell.classList?.contains('mesh-avg-cell') || cell.classList?.contains('mesh-sticky-avg')) return 0;
-    const clone = cell.cloneNode(true);
-    clone.querySelectorAll('.mesh-phantom-grade, .api-error-badge, .visually-hidden, [aria-hidden="true"], [style*="display: none"]').forEach(n => n.remove());
-    const fullText = (clone.textContent || '').replace(/\s+/g, ' ').trim();
+    // Быстрый путь: 85%+ ячеек пустые или содержат только н/б — пропускаем без cloneNode
+    const quickText = cell.textContent || '';
+    if (!/[2-5]/.test(quickText)) return 0;
+    const quickTrim = quickText.trim();
+    if (/^\d[.,]\d{1,2}$/.test(quickTrim)) return 0;
+
+    let fullText = '';
+    let innerHost = cell;
+    if (cell.querySelector('.mesh-phantom-grade, .api-error-badge, .visually-hidden, [aria-hidden="true"], [style*="display: none"]')) {
+        const clone = cell.cloneNode(true);
+        clone.querySelectorAll('.mesh-phantom-grade, .api-error-badge, .visually-hidden, [aria-hidden="true"], [style*="display: none"]').forEach(n => n.remove());
+        fullText = (clone.textContent || '').replace(/\s+/g, ' ').trim();
+        innerHost = clone.querySelector(MARK_CELL_SEL) || clone;
+    } else {
+        fullText = quickTrim.replace(/\s+/g, ' ');
+        innerHost = cell.querySelector(MARK_CELL_SEL) || cell;
+    }
     if (!fullText || fullText === '+' || fullText === '-' || fullText === '—' || /^\d[.,]\d{1,2}$/.test(fullText)) return 0;
 
     // Если внутри ячейки (или markCell) несколько отдельных обёрток-оценок (например <div>5</div><div>4</div>)
-    const innerHost = clone.querySelector(MARK_CELL_SEL) || clone;
     const directBlocks = Array.from(innerHost.children).filter(el => {
         const t = (el.textContent || '').trim();
         return t && !/^[нбНоу]+$/i.test(t) && /[2-5]/.test(t);
     });
     if (directBlocks.length >= 2) {
-        // Проверяем, не является ли второй блок просто индексом веса (sub / weight)
         const isSingleWeighted = directBlocks.length === 2 &&
             /^[2-5]$/.test((directBlocks[0].textContent || '').trim()) &&
             (directBlocks[1].tagName === 'SUB' || /weight|coef|index/i.test(String(directBlocks[1].className || '')));
@@ -311,7 +365,6 @@ function countMarksInCell(cell) {
         return directBlocks.length;
     }
 
-    // Очищаем пропуски и служебные буквы (нб, ну, н, б, о, к), не теряя оценки рядом с ними
     const subscriptMap = { '₁': '1', '₂': '2', '₃': '3', '₄': '4', '₅': '5', '₆': '6', '₇': '7', '₈': '8', '₉': '9' };
     const normalized = fullText
         .replace(/[₁₂₃₄₅₆₇₈₉]/g, ch => subscriptMap[ch] || '')
@@ -327,7 +380,6 @@ function countMarksInCell(cell) {
         if (/^[2-5][1-5]?$/.test(tok)) {
             count++;
         } else {
-            // Слипшиеся оценки без пробела (например "545" или "5241")
             const pairs = tok.match(/[2-5][1-3]?/g);
             if (pairs) count += pairs.length;
         }
@@ -335,20 +387,114 @@ function countMarksInCell(cell) {
     return count;
 }
 
-function countRowGrades(row) {
+function analyzeRowGrades(row, colDateMap) {
     let total = 0;
+    let unexcused = 0;
+    let lastDate = '';
     const tds = Array.from(row.children).filter(el => el.tagName === 'TD');
-    // Пропускаем первый столбец (ФИО) и сканируем все остальные td строки (включая заблокированные/без markCell)
     for (let i = 1; i < tds.length; i++) {
-        total += countMarksInCell(tds[i]);
+        const td = tds[i];
+        const rawTxt = (td.textContent || '').trim();
+        if (rawTxt && /(?:^|\s)н(?=\s|$)/i.test(rawTxt) && !/н[буп]/i.test(rawTxt)) {
+            unexcused++;
+        }
+        const c = countMarksInCell(td);
+        if (c > 0) {
+            total += c;
+            lastDate = (colDateMap && colDateMap[i]) ? colDateMap[i] : `столбец ${i}`;
+        }
     }
-    return total;
+    return { total, unexcused, lastDate };
 }
+
+function countRowGrades(row) {
+    return analyzeRowGrades(row, null).total;
+}
+
+function showLowMarksPopover(anchorEl, info) {
+    let pop = document.getElementById('mesh-low-marks-popover');
+    if (pop) pop.remove();
+
+    pop = document.createElement('div');
+    pop.id = 'mesh-low-marks-popover';
+    pop.setAttribute('role', 'dialog');
+    pop.setAttribute('aria-label', 'Информация об оценках студента');
+
+    const head = document.createElement('div');
+    head.className = 'mesh-lm-head';
+    const title = document.createElement('strong');
+    title.textContent = info.name;
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'mesh-lm-close';
+    closeBtn.textContent = '×';
+    closeBtn.setAttribute('aria-label', 'Закрыть');
+    closeBtn.onclick = () => pop.remove();
+    head.append(title, closeBtn);
+
+    const missing = Math.max(0, 4 - info.total);
+    const reasonText = info.total === 0
+        ? 'Оценок по журналу пока нет (нужно минимум 4).'
+        : `Меньше 4 оценок — не хватает ещё ${missing}.`;
+    const lastText = info.lastDate ? info.lastDate : 'ещё не выставлялась';
+
+    const body = document.createElement('div');
+    body.className = 'mesh-lm-body';
+    const rows = [
+        ['Причина', reasonText],
+        ['Всего оценок', `${info.total} из 4` + (info.unexcused > 0 ? ` (прогулов «н»: ${info.unexcused})` : '')],
+        ['Последняя оценка', lastText]
+    ];
+    for (const [k, v] of rows) {
+        const line = document.createElement('div');
+        line.className = 'mesh-lm-row';
+        const lbl = document.createElement('span');
+        lbl.className = 'mesh-lm-lbl';
+        lbl.textContent = k + ': ';
+        const val = document.createElement('span');
+        val.textContent = v;
+        line.append(lbl, val);
+        body.append(line);
+    }
+
+    pop.append(head, body);
+    document.body.append(pop);
+
+    const rect = anchorEl.getBoundingClientRect();
+    const popW = 270;
+    const left = Math.min(Math.max(12, rect.right + 8), Math.max(12, window.innerWidth - popW - 12));
+    const top = Math.min(Math.max(12, rect.top - 10), Math.max(12, window.innerHeight - 150));
+    pop.style.left = `${left}px`;
+    pop.style.top = `${top}px`;
+}
+
+document.addEventListener('click', (e) => {
+    const badge = e.target?.closest?.('.mesh-low-marks-badge');
+    if (badge) {
+        e.preventDefault();
+        e.stopPropagation();
+        showLowMarksPopover(badge, {
+            name: badge.dataset.studentName || 'Студент',
+            total: Number(badge.dataset.marksCount || 0),
+            unexcused: Number(badge.dataset.unexcusedCount || 0),
+            lastDate: badge.dataset.lastDate || ''
+        });
+        return;
+    }
+    const pop = document.getElementById('mesh-low-marks-popover');
+    if (pop && !pop.contains(e.target)) pop.remove();
+}, true);
+
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') document.getElementById('mesh-low-marks-popover')?.remove();
+});
 
 function highlightLowGradeCountStudents() {
     if (!location.pathname.includes('/journal')) return;
     const rows = document.querySelectorAll('tbody tr');
     if (rows.length === 0) return;
+
+    const colDateMap = buildJournalColumnDateMap();
 
     rows.forEach(row => {
         const nameCell = row.children[0];
@@ -356,23 +502,29 @@ function highlightLowGradeCountStudents() {
         const rawName = (nameCell.textContent || '').trim();
         if (!rawName || rawName.length < 3 || /^(?:список|обучающийся|фио|итого)/i.test(rawName)) return;
 
-        const count = countRowGrades(row);
-        const prev = row.dataset.meshMarksCount;
+        const info = analyzeRowGrades(row, colDateMap);
+        const sig = `${info.total}|${info.lastDate}|${info.unexcused}`;
         const existing = nameCell.querySelector('.mesh-low-marks-badge');
 
-        if (count < 4) {
-            if (prev === String(count) && existing) return;
-            row.dataset.meshMarksCount = String(count);
+        if (info.total < 4) {
+            if (row.dataset.meshLowSig === sig && existing) return;
+            row.dataset.meshLowSig = sig;
             const badge = existing || document.createElement('span');
-            badge.className = 'mesh-low-marks-badge' + (count === 0 ? ' mesh-low-marks-zero' : '');
-            badge.setAttribute('aria-label', `Мало оценок: ${count} из 4`);
-            badge.title = `Мало оценок: ${count} (нужно минимум 4)`;
+            badge.className = 'mesh-low-marks-badge' + (info.total === 0 ? ' mesh-low-marks-zero' : '');
+            badge.dataset.studentName = rawName.replace(/^\d+\s*\.?\s*/, '');
+            badge.dataset.marksCount = String(info.total);
+            badge.dataset.unexcusedCount = String(info.unexcused);
+            badge.dataset.lastDate = info.lastDate;
+            badge.setAttribute('role', 'button');
+            badge.setAttribute('tabindex', '0');
+            badge.setAttribute('aria-label', `Мало оценок: ${info.total} из 4`);
+            badge.title = `Мало оценок: ${info.total} из 4 · нажмите для подробностей`;
             if (!existing) {
                 const textHost = nameCell.querySelector('a, span, div') || nameCell;
                 textHost.appendChild(badge);
             }
         } else {
-            row.dataset.meshMarksCount = String(count);
+            row.dataset.meshLowSig = sig;
             if (existing) existing.remove();
         }
     });
@@ -393,9 +545,14 @@ function injectMainCSS() {
         th.mesh-col-selected { box-shadow: inset 0 0 0 3px #2ecc71 !important; background-color: rgba(46, 204, 113, 0.25) !important; }
         #mesh-robot-panel { position: fixed !important; bottom: 30px !important; left: 50% !important; transform: translateX(-50%) !important; background: #1e272e !important; color: white !important; padding: 15px 25px !important; border-radius: 12px !important; box-shadow: 0 10px 30px rgba(0,0,0,0.6) !important; z-index: 2147483647 !important; display: flex !important; align-items: center !important; gap: 20px !important; font-family: "Segoe UI", sans-serif !important; border: 1px solid #34495e !important; transition: 0.3s !important; }
         .api-success-badge { background:#27ae60 !important; color:#fff !important; border-radius:6px !important; padding:4px 8px !important; font-weight:bold !important; font-size:12px !important; box-shadow: 0 0 10px rgba(46,204,113,0.6) !important; position: absolute !important; top: 50% !important; left: 50% !important; transform: translate(-50%, -50%) !important; z-index: 99 !important; display:inline-block !important; }
-        .mesh-low-marks-badge { display:inline-flex !important; align-items:center !important; justify-content:center !important; width:16px !important; height:16px !important; margin-left:6px !important; border-radius:999px !important; background:#f59e0b !important; color:#111827 !important; font-size:11px !important; font-weight:800 !important; line-height:1 !important; vertical-align:middle !important; box-shadow:0 0 6px rgba(245, 158, 11, 0.55) !important; cursor:help !important; flex-shrink:0 !important; }
+        .mesh-low-marks-badge { display:inline-flex !important; align-items:center !important; justify-content:center !important; width:16px !important; height:16px !important; margin-left:6px !important; border-radius:999px !important; background:#f59e0b !important; color:#111827 !important; font-size:11px !important; font-weight:800 !important; line-height:1 !important; vertical-align:middle !important; box-shadow:0 0 6px rgba(245, 158, 11, 0.55) !important; cursor:pointer !important; flex-shrink:0 !important; }
         .mesh-low-marks-badge::before { content:"!" !important; }
         .mesh-low-marks-badge.mesh-low-marks-zero { background:#ef4444 !important; color:#ffffff !important; box-shadow:0 0 6px rgba(239, 68, 68, 0.6) !important; }
+        #mesh-low-marks-popover { position:fixed !important; z-index:2147483647 !important; width:270px !important; padding:11px 13px !important; border-radius:14px !important; background:var(--mesh-tc-glass-bg, rgba(255, 255, 255, 0.82)) !important; backdrop-filter:blur(22px) saturate(185%) !important; -webkit-backdrop-filter:blur(22px) saturate(185%) !important; border:1px solid var(--mesh-tc-glass-border, rgba(15, 23, 42, 0.14)) !important; box-shadow:0 14px 36px var(--mesh-tc-shadow, rgba(15, 23, 42, 0.18)), inset 0 1px 0 var(--mesh-tc-glass-highlight, rgba(255, 255, 255, 0.9)) !important; color:var(--mesh-tc-text, #0f172a) !important; font:12px/1.45 -apple-system,BlinkMacSystemFont,'SF Pro Text',system-ui,sans-serif !important; }
+        #mesh-low-marks-popover .mesh-lm-head { display:flex !important; align-items:center !important; justify-content:space-between !important; gap:8px !important; padding-bottom:6px !important; margin-bottom:6px !important; border-bottom:1px solid var(--mesh-tc-glass-border, rgba(15, 23, 42, 0.1)) !important; }
+        #mesh-low-marks-popover .mesh-lm-close { background:transparent !important; border:none !important; color:var(--mesh-tc-muted, #64748b) !important; font-size:15px !important; cursor:pointer !important; padding:0 4px !important; line-height:1 !important; }
+        #mesh-low-marks-popover .mesh-lm-body { display:flex !important; flex-direction:column !important; gap:4px !important; }
+        #mesh-low-marks-popover .mesh-lm-lbl { color:var(--mesh-tc-muted, #64748b) !important; font-weight:600 !important; }
         .api-error-badge { background:#e74c3c !important; color:#fff !important; border-radius:6px !important; padding:4px 8px !important; font-weight:bold !important; font-size:11px !important; position: absolute !important; top: 50% !important; left: 50% !important; transform: translate(-50%, -50%) !important; z-index: 99 !important; cursor:help;}
     `;
     document.head.appendChild(style);
@@ -588,7 +745,7 @@ function runCoreLogic() {
     }
 
     let headers = Array.from(document.querySelectorAll('th, [role="columnheader"]'));
-    window.currentHeaderCache = headers.map(h => ({ left: h.getBoundingClientRect().left, right: h.getBoundingClientRect().right, text: h.innerText.toLowerCase() }));
+    window.currentHeaderCache = headers.map(h => ({ left: h.getBoundingClientRect().left, right: h.getBoundingClientRect().right, text: (h.textContent || '').toLowerCase() }));
 
     const markCells = Array.from(document.querySelectorAll(MARK_CELL_SEL));
     if (markCells.length === 0) {
