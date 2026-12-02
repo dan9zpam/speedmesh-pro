@@ -500,6 +500,30 @@ test('colorizeAverageGrades recolors cell when React updates average from 5,00 t
     assert.equal(div.style.color, 'rgb(243, 156, 18)'); // orange for 3,00
 });
 
+test('students with fewer than 4 grades show an exclamation badge next to their name without polluting textContent', async t => {
+    const s = setup(t);
+    s.w.document.body.innerHTML = `<table><tbody>
+        <tr id="r0"><td><span>Иванов Иван</span></td><td><div data-test-id="markCell-1_1_0">н</div></td><td><div data-test-id="markCell-1_2_0">б</div></td><td>—</td></tr>
+        <tr id="r3"><td><span>Петров Пётр</span></td><td><div data-test-id="markCell-2_1_0">52</div></td><td><div data-test-id="markCell-2_2_0">4</div></td><td><div data-test-id="markCell-2_3_0">3</div></td><td><div id="p4" data-test-id="markCell-2_4_0"></div></td><td>4,00</td></tr>
+        <tr id="r4"><td><span>Сидорова Анна</span></td><td><div data-test-id="markCell-3_1_0">5</div></td><td><div data-test-id="markCell-3_2_0">4</div></td><td><div data-test-id="markCell-3_3_0">5</div></td><td><div data-test-id="markCell-3_4_0">4</div></td><td>4,50</td></tr>
+    </tbody></table>`;
+    s.load('task_center.js'); s.load('content.js'); s.tick(50);
+
+    const b0 = s.w.document.querySelector('#r0 .mesh-low-marks-badge');
+    const b3 = s.w.document.querySelector('#r3 .mesh-low-marks-badge');
+    const b4 = s.w.document.querySelector('#r4 .mesh-low-marks-badge');
+
+    assert(b0 && b0.classList.contains('mesh-low-marks-zero'), '0 grades should show red exclamation badge');
+    assert(b3 && !b3.classList.contains('mesh-low-marks-zero'), '3 grades (including weighted 52 as 1 grade) should show amber exclamation badge');
+    assert.equal(b4, null, '4 grades should not show exclamation badge');
+    assert.equal(s.w.document.querySelector('#r3 td').textContent.trim(), 'Петров Пётр', 'name textContent stays clean');
+
+    // Adding a 4th grade removes the badge automatically
+    s.w.document.getElementById('p4').textContent = '5';
+    s.w.eval('highlightLowGradeCountStudents()');
+    assert.equal(s.w.document.querySelector('#r3 .mesh-low-marks-badge'), null);
+});
+
 test('MESH Нет оценок export is an empty journal, while an unknown XLSX remains an error', async t => {
     const s = setup(t), api = summary(s);
     const empty = await workbook(`<row r="1">${str('A1', 'Нет оценок')}</row>`);

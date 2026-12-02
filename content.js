@@ -53,6 +53,7 @@ let initInterval = setInterval(() => {
                     }
                     runCoreLogic();
                     colorizeAverageGrades();
+                    highlightLowGradeCountStudents();
                     document.dispatchEvent(new CustomEvent('SpeedmeshDOMReady'));
                 }
             } finally { observePage(); }
@@ -62,7 +63,7 @@ let initInterval = setInterval(() => {
             // Widget clocks and progress indicators must not rescan the journal.
             const isWidget = node => {
                 const element = node.nodeType === 1 ? node : node.parentElement;
-                return !!element?.closest('[id^="mesh-"], [id^="speedmesh-"], .mesh-phantom-grade, .api-success-badge, .api-error-badge');
+                return !!element?.closest('[id^="mesh-"], [id^="speedmesh-"], .mesh-phantom-grade, .mesh-low-marks-badge, .api-success-badge, .api-error-badge');
             };
             if (records.every(record => isWidget(record.target) ||
                 (record.type === 'childList' && [...record.addedNodes, ...record.removedNodes].length > 0 &&
@@ -288,6 +289,72 @@ function colorizeAverageGrades() {
     });
 }
 
+function countRowGrades(row) {
+    let total = 0;
+    const markNodes = Array.from(row.querySelectorAll(MARK_CELL_SEL));
+    const cellsToScan = markNodes.length > 0
+        ? markNodes
+        : Array.from(row.children).slice(1, -1).filter(el => el.tagName === 'TD');
+
+    for (const cell of cellsToScan) {
+        let raw = '';
+        if (cell.querySelector('.mesh-phantom-grade, .api-error-badge')) {
+            const clone = cell.cloneNode(true);
+            clone.querySelectorAll('.mesh-phantom-grade, .api-error-badge').forEach(n => n.remove());
+            raw = (clone.textContent || '').trim();
+        } else {
+            raw = (cell.textContent || '').trim();
+        }
+        if (!raw || raw === '+' || /^\d[.,]\d{1,2}$/.test(raw)) continue;
+        // Используем точный парсер оценок (веса 52, 5к и пропуски н/б), если доступен
+        if (window.MeshChromeBridge?.parseMarkCellTokens) {
+            const parsed = window.MeshChromeBridge.parseMarkCellTokens(cell);
+            total += (parsed?.foundMarks?.length || 0);
+            continue;
+        }
+        // Фоллбек без bridge: игнорируем н/б/о, считаем отдельные оценки 2-5 (52/5к = 1 оценка)
+        const tokens = raw.split(/[\s,;]+/).filter(Boolean);
+        for (const t of tokens) {
+            if (/^[нбНоу]/i.test(t)) continue;
+            if (/^[2-5](?:[1-5кК])?$/.test(t)) total++;
+        }
+    }
+    return total;
+}
+
+function highlightLowGradeCountStudents() {
+    if (!location.pathname.includes('/journal')) return;
+    const rows = document.querySelectorAll('tbody tr');
+    if (rows.length === 0) return;
+
+    rows.forEach(row => {
+        const nameCell = row.children[0];
+        if (!nameCell || nameCell.tagName !== 'TD') return;
+        const rawName = (nameCell.textContent || '').trim();
+        if (!rawName || rawName.length < 3 || /^(?:список|обучающийся|фио|итого)/i.test(rawName)) return;
+
+        const count = countRowGrades(row);
+        const prev = row.dataset.meshMarksCount;
+        const existing = nameCell.querySelector('.mesh-low-marks-badge');
+
+        if (count < 4) {
+            if (prev === String(count) && existing) return;
+            row.dataset.meshMarksCount = String(count);
+            const badge = existing || document.createElement('span');
+            badge.className = 'mesh-low-marks-badge' + (count === 0 ? ' mesh-low-marks-zero' : '');
+            badge.setAttribute('aria-label', `Мало оценок: ${count} из 4`);
+            badge.title = `Мало оценок: ${count} (нужно минимум 4)`;
+            if (!existing) {
+                const textHost = nameCell.querySelector('a, span, div') || nameCell;
+                textHost.appendChild(badge);
+            }
+        } else {
+            row.dataset.meshMarksCount = String(count);
+            if (existing) existing.remove();
+        }
+    });
+}
+
 function injectMainCSS() {
     if (document.getElementById('mesh-injected-styles')) return;
     const style = document.createElement('style'); style.id = 'mesh-injected-styles';
@@ -303,6 +370,9 @@ function injectMainCSS() {
         th.mesh-col-selected { box-shadow: inset 0 0 0 3px #2ecc71 !important; background-color: rgba(46, 204, 113, 0.25) !important; }
         #mesh-robot-panel { position: fixed !important; bottom: 30px !important; left: 50% !important; transform: translateX(-50%) !important; background: #1e272e !important; color: white !important; padding: 15px 25px !important; border-radius: 12px !important; box-shadow: 0 10px 30px rgba(0,0,0,0.6) !important; z-index: 2147483647 !important; display: flex !important; align-items: center !important; gap: 20px !important; font-family: "Segoe UI", sans-serif !important; border: 1px solid #34495e !important; transition: 0.3s !important; }
         .api-success-badge { background:#27ae60 !important; color:#fff !important; border-radius:6px !important; padding:4px 8px !important; font-weight:bold !important; font-size:12px !important; box-shadow: 0 0 10px rgba(46,204,113,0.6) !important; position: absolute !important; top: 50% !important; left: 50% !important; transform: translate(-50%, -50%) !important; z-index: 99 !important; display:inline-block !important; }
+        .mesh-low-marks-badge { display:inline-flex !important; align-items:center !important; justify-content:center !important; width:16px !important; height:16px !important; margin-left:6px !important; border-radius:999px !important; background:#f59e0b !important; color:#111827 !important; font-size:11px !important; font-weight:800 !important; line-height:1 !important; vertical-align:middle !important; box-shadow:0 0 6px rgba(245, 158, 11, 0.55) !important; cursor:help !important; flex-shrink:0 !important; }
+        .mesh-low-marks-badge::before { content:"!" !important; }
+        .mesh-low-marks-badge.mesh-low-marks-zero { background:#ef4444 !important; color:#ffffff !important; box-shadow:0 0 6px rgba(239, 68, 68, 0.6) !important; }
         .api-error-badge { background:#e74c3c !important; color:#fff !important; border-radius:6px !important; padding:4px 8px !important; font-weight:bold !important; font-size:11px !important; position: absolute !important; top: 50% !important; left: 50% !important; transform: translate(-50%, -50%) !important; z-index: 99 !important; cursor:help;}
     `;
     document.head.appendChild(style);
