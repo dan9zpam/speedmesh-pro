@@ -23,7 +23,8 @@
         { id: 'parent', label: 'Родителям', kind: 'preset', enabled: false },
         { id: 'audit', label: 'Аудит', kind: 'audit', enabled: false },
         { id: 'max', label: 'В MAX', kind: 'max', enabled: false },
-        { id: 'dynamics', label: 'Динамика', kind: 'preset', enabled: false }
+        { id: 'dynamics', label: 'Динамика', kind: 'preset', enabled: false },
+        { id: 'quiz', label: 'Тест к паре', kind: 'preset', enabled: false }
     ];
 
     const CHAR_TAGS = [
@@ -502,6 +503,8 @@
         let compactBusy = false;
         let compactPendingGrade = null;
         let lastReplyKind = '';
+        let compactLastStudent = '';
+        let compactLastReply = '';
 
         // Populate characteristic tag chips
         CHAR_TAGS.forEach(tag => {
@@ -593,8 +596,12 @@
         function renderCompactReply(text, kind = '') {
             const bridge = window.MeshChromeBridge;
             lastReplyKind = kind;
+            const raw = String(text || '');
+            if (raw && !/^(?:Gemini Nano анализирует|Подтягиваю данные|Ищу данные)/i.test(raw)) {
+                compactLastReply = raw;
+            }
             aiReply.hidden = false;
-            aiReply.dataset.rawText = String(text || '');
+            aiReply.dataset.rawText = raw;
             if (aiReplyBar) aiReplyBar.hidden = !text;
             if (aiDl) aiDl.hidden = !(kind === 'characteristic' || kind === 'memo');
             if (aiHw) aiHw.hidden = kind !== 'homework';
@@ -788,6 +795,7 @@
             aiEditBtn.classList.remove('active');
             const activeData = refreshStudentsSelect() || bridge.extractPageContext();
             const selectedStudent = aiStudentSelect?.value || '';
+            if (selectedStudent) compactLastStudent = selectedStudent;
             setQuickActionsVisible(false);
 
             if (action.kind === 'characteristic') {
@@ -1011,9 +1019,21 @@
                 await runNanoPrompt(question, '');
                 return;
             }
+
+            // Поддержка уточняющих реплик ("сделай короче", "перепиши мягче") и местоимений ("напиши ему родителям")
+            const followUp = typeof bridge.resolveFollowUpQuery === 'function'
+                ? bridge.resolveFollowUpQuery(question, { lastStudent: compactLastStudent, lastReply: compactLastReply })
+                : null;
+            if (followUp?.type === 'rewrite' && followUp.rewritePrompt) {
+                await runNanoPrompt(followUp.rewritePrompt, lastReplyKind, true);
+                return;
+            }
+            const resolvedFollowUpStudent = followUp?.type === 'student' ? followUp.resolvedStudent : '';
+            const lookupQuestion = resolvedFollowUpStudent ? `${question} (${resolvedFollowUpStudent})` : question;
+
             // Поиск студента по всей локальной базе (кэш журналов, сводка куратора, пропуски, API), даже если открыто Расписание
             if (typeof bridge.resolveStudentAcrossKnowledge === 'function') {
-                let studentRes = bridge.resolveStudentAcrossKnowledge(question, {
+                let studentRes = bridge.resolveStudentAcrossKnowledge(lookupQuestion, {
                     activeData,
                     knowledge: localStore.meshChromeKnowledge || null,
                     mentorSummary: localStore.meshMentorLastSummary || null,
@@ -1028,7 +1048,7 @@
                         if (!k.apiGroups) k.apiGroups = {};
                         k.apiGroups[bridge.normalizeGroupToken(curatorGroups[0])] = liveGroup;
                         try { chrome.storage.local.set({ meshChromeKnowledge: k }); } catch {}
-                        studentRes = bridge.resolveStudentAcrossKnowledge(question, {
+                        studentRes = bridge.resolveStudentAcrossKnowledge(lookupQuestion, {
                             activeData,
                             knowledge: k,
                             mentorSummary: localStore.meshMentorLastSummary || null,
@@ -1038,11 +1058,12 @@
                 }
                 if (studentRes) {
                     if (studentRes.found) {
+                        if (studentRes.studentName) compactLastStudent = studentRes.studentName;
                         if (!studentRes.isGenerative) {
                             renderCompactReply(studentRes.answer, '');
                             return;
                         }
-                        const stPrompt = `ФАКТЫ ПО СТУДЕНТУ (из локальной базы МЭШ):\n${studentRes.contextText}\n\nЗАДАЧА ПРЕПОДАВАТЕЛЯ: ${question}\nОтветь кратко, на русском, без смайликов и строго по фактам выше.`;
+                        const stPrompt = `ФАКТЫ ПО СТУДЕНТУ (из локальной базы МЭШ):\n${studentRes.contextText}\n\nЗАДАЧА ПРЕПОДАВАТЕЛЯ: ${lookupQuestion}\nОтветь кратко, на русском, без смайликов и строго по фактам выше.`;
                         await runNanoPrompt(stPrompt, '', true);
                         return;
                     }
@@ -1053,21 +1074,23 @@
             }
             // Точные расчёты и списки по журналу выполняем кодом мгновенно (без галлюцинаций)
             if (typeof bridge.tryAnswerDeterministicQuery === 'function') {
-                const det = bridge.tryAnswerDeterministicQuery(question, activeData);
+                const det = bridge.tryAnswerDeterministicQuery(lookupQuestion, activeData);
                 if (det?.matched) {
+                    if (det.studentName) compactLastStudent = det.studentName;
                     renderCompactReply(det.answer, '');
                     return;
                 }
             }
             const intent = bridge.detectIntent(question);
             const mentioned = typeof bridge.findMentionedStudents === 'function' ? bridge.findMentionedStudents(question, activeData) : [];
-            const focusedStudent = mentioned[0]?.name || aiStudentSelect?.value || '';
+            const focusedStudent = mentioned[0]?.name || resolvedFollowUpStudent || aiStudentSelect?.value || '';
+            if (focusedStudent) compactLastStudent = focusedStudent;
             const debtorsRegistry = intent === 'memo' && typeof bridge.buildDebtorsRegistry === 'function'
                 ? bridge.buildDebtorsRegistry(localStore.meshMentorLastSummary || null)
                 : null;
-            const finalPrompt = ['table', 'summary', 'risks', 'homework', 'parent', 'dynamics', 'characteristic', 'memo'].includes(intent)
+            const finalPrompt = ['table', 'summary', 'risks', 'homework', 'parent', 'dynamics', 'characteristic', 'memo', 'quiz', 'feedback'].includes(intent)
                 ? bridge.buildPresetPrompt(intent, activeData, { compact: true, curatorGroups, studentName: focusedStudent, debtorsRegistry })
-                : bridge.buildFreeQuestionPrompt(question, activeData, { curatorGroups });
+                : bridge.buildFreeQuestionPrompt(lookupQuestion, activeData, { curatorGroups });
             await runNanoPrompt(finalPrompt, intent);
         }
 
@@ -1168,6 +1191,8 @@
         };
         if (aiClear) {
             aiClear.onclick = () => {
+                compactLastStudent = '';
+                compactLastReply = '';
                 aiReply.hidden = true;
                 aiReply.textContent = '';
                 aiReply.dataset.rawText = '';

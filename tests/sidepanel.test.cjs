@@ -856,3 +856,89 @@ test('cross-page student lookup resolves students from Schedule page without hal
     });
     assert.equal(schedQ, null);
 });
+
+test('expanded deterministic solver (compare, <4 marks, borderline, top-N), quiz/feedback intents and follow-up resolver', () => {
+    const journal = {
+        title: 'ОП.05 Веб-разработка / ИС-21',
+        topics: ['HTML-формы', 'CSS Grid и Flexbox', 'Асинхронный JavaScript'],
+        students: [
+            { name: 'Иванов Иван', avg: '4,80', marks: [5, 5, 5, 4, 5], absences: 0, excused: 0 },
+            { name: 'Петров Пётр', avg: '3,40', marks: [3, 4, 3, 4, 3], absences: 3, excused: 1 },
+            { name: 'Сидорова Анна', avg: '4,40', marks: [4, 5, 4, 5, 4], absences: 1, excused: 0 },
+            { name: 'Кузнецов Олег', avg: '2,50', marks: [2, 3], absences: 6, excused: 0 },
+            { name: 'Смирнова Ольга', avg: '', marks: [], absences: 2, excused: 0 }
+        ]
+    };
+
+    // 1. Compare 2 students
+    const cmp = bridge.tryAnswerDeterministicQuery('Сравни Иванова и Петрова', journal);
+    assert.equal(cmp.matched, true);
+    assert.match(cmp.answer, /### Сравнение студентов/);
+    assert.match(cmp.answer, /\| Показатель \| Иванов Иван \| Петров Пётр \|/);
+    assert.match(cmp.answer, /4,80/);
+    assert.match(cmp.answer, /3,40/);
+    assert.ok(!cmp.answer.includes('NaN'));
+
+    // 2. Fewer than 4 grades
+    const low = bridge.tryAnswerDeterministicQuery('У кого меньше 4 оценок?', journal);
+    assert.equal(low.matched, true);
+    assert.match(low.answer, /Меньше 4 оценок \(2\)/);
+    assert.match(low.answer, /Смирнова Ольга.*0 из 4/);
+    assert.match(low.answer, /Кузнецов Олег.*2 из 4/);
+    assert.ok(!low.answer.includes('Иванов Иван'));
+
+    // 3. Borderline students
+    const border = bridge.tryAnswerDeterministicQuery('Кого можно вытянуть на 4 или 5?', journal);
+    assert.equal(border.matched, true);
+    assert.match(border.answer, /Пограничные студенты/);
+    assert.match(border.answer, /Петров Пётр/);
+    assert.match(border.answer, /Сидорова Анна/);
+    assert.ok(!border.answer.includes('undefined'));
+    assert.ok(!border.answer.includes('NaN'));
+
+    // 3b. At-risk & group stats have no undefined/NaN
+    const risk = bridge.tryAnswerDeterministicQuery('Кто в зоне риска?', journal);
+    assert.equal(risk.matched, true);
+    assert.match(risk.answer, /Кузнецов Олег/);
+    const gStats = bridge.tryAnswerDeterministicQuery('Какой средний балл группы?', journal);
+    assert.equal(gStats.matched, true);
+    assert.ok(!gStats.answer.includes('undefined'));
+
+    // 4. Top-N best & worst
+    const topBest = bridge.tryAnswerDeterministicQuery('Топ-3 лучших', journal);
+    assert.equal(topBest.matched, true);
+    assert.match(topBest.answer, /Топ-3 лучших студентов/);
+    assert.match(topBest.answer, /\| 1 \| Иванов Иван \|/);
+
+    const topWorst = bridge.tryAnswerDeterministicQuery('Топ-3 худших', journal);
+    assert.equal(topWorst.matched, true);
+    assert.match(topWorst.answer, /Топ-3 с самым низким баллом/);
+    assert.match(topWorst.answer, /\| 1 \| Кузнецов Олег \|/);
+
+    // 5. Single-student match returns studentName for follow-up context
+    const single = bridge.tryAnswerDeterministicQuery('Какой балл у Петрова?', journal);
+    assert.equal(single.matched, true);
+    assert.equal(single.studentName, 'Петров Пётр');
+
+    // 6. Quiz & feedback intents + prompts
+    assert.equal(bridge.detectIntent('Составь тест к паре'), 'quiz');
+    assert.equal(bridge.detectIntent('Напиши комментарий к оценке Петрова'), 'feedback');
+    const quizPrompt = bridge.buildPresetPrompt('quiz', journal, { compact: true });
+    assert.match(quizPrompt, /ТЕМЫ ЗАНЯТИЙ/);
+    assert.match(quizPrompt, /Асинхронный JavaScript/);
+    assert.match(quizPrompt, /Ключ ответов/);
+    const fbPrompt = bridge.buildPresetPrompt('feedback', journal, { compact: true, studentName: 'Петров Пётр' });
+    assert.match(fbPrompt, /КАРТОЧКА СТУДЕНТА/);
+    assert.match(fbPrompt, /Петров Пётр/);
+
+    // 7. Follow-up resolver (pronoun + rewrite)
+    const pron = bridge.resolveFollowUpQuery('Напиши ему родителям', { lastStudent: 'Петров Пётр', lastReply: '### Петров Пётр' });
+    assert.deepEqual(pron, { type: 'student', resolvedStudent: 'Петров Пётр' });
+
+    const rew = bridge.resolveFollowUpQuery('Сделай короче и мягче', { lastStudent: 'Петров Пётр', lastReply: 'Уважаемые родители...' });
+    assert.equal(rew.type, 'rewrite');
+    assert.match(rew.rewritePrompt, /Уважаемые родители/);
+    assert.match(rew.rewritePrompt, /Сделай короче и мягче/);
+
+    assert.equal(bridge.resolveFollowUpQuery('Кто отличники?', { lastStudent: 'Петров Пётр', lastReply: 'test' }), null);
+});

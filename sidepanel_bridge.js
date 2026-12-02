@@ -340,13 +340,44 @@
         const students = Array.isArray(data?.students) ? data.students : [];
         if (!q || students.length === 0) return null;
 
-        // Не перехватываем генеративные/творческие задачи, которые должен писать Nano
-        if (/(характеристик|служеб|докладн|родител|домашн|дз|таблиц|сводк|динамик|постав|выстав|запомн|забуд|напиш|состав|придумай)/i.test(ql)) {
+        // Не перехватываем генеративные/творческие задачи и правки текста, которые должен выполнять Nano
+        if (/(характеристик|служеб|докладн|родител|домашн|дз|таблиц|сводк|динамик|постав|выстав|запомн|забуд|напиш|состав|придумай|тест|опросник|квиз|комментари|обратн\S*\s+связ|короче|сократи|подробнее|мягче|строже|перепиши|официальнее|проще)/i.test(ql)) {
             return null;
         }
 
         const stats = analyzeJournalData(data);
         const mentioned = findMentionedStudents(q, data);
+
+        // 0. Точное сравнение 2–4 студентов ("сравни Иванова и Петрова", "кто лучше: Иванов или Петров")
+        if (mentioned.length >= 2 && /(сравни|кто\s+лучше|кто\s+хуже|отличи|разниц|\bvs\b)/i.test(ql)) {
+            const cmp = mentioned.slice(0, 4);
+            const fmtAvg = s => {
+                const a = parseAvg(s);
+                return a !== null ? a.toFixed(2).replace('.', ',') : 'нет';
+            };
+            const fmtNeed = s => {
+                const a = parseAvg(s);
+                const cnt = Array.isArray(s.marks) ? s.marks.length : 0;
+                if (a === null) return 'нет оценок';
+                if (a < 3.0) return `до 3: ${neededFivesFor(a, cnt, 3.0)}×«5»`;
+                if (a < 3.5) return `до 4: ${neededFivesFor(a, cnt, 3.5)}×«5»`;
+                if (a < 4.5) return `до 5: ${neededFivesFor(a, cnt, 4.5)}×«5»`;
+                return 'порог 5 выполнен';
+            };
+            const header = `| Показатель | ${cmp.map(s => s.name).join(' | ')} |`;
+            const sep = `| --- | ${cmp.map(() => '---').join(' | ')} |`;
+            const rows = [
+                `| Средний балл | ${cmp.map(s => `**${fmtAvg(s)}**`).join(' | ')} |`,
+                `| Оценок | ${cmp.map(s => String(Array.isArray(s.marks) ? s.marks.length : 0)).join(' | ')} |`,
+                `| Пропуски «н» | ${cmp.map(s => String(s.absences || 0)).join(' | ')} |`,
+                `| Болезнь «б» | ${cmp.map(s => String(s.excused || 0)).join(' | ')} |`,
+                `| До следующего порога | ${cmp.map(fmtNeed).join(' | ')} |`
+            ];
+            return {
+                matched: true,
+                answer: `### Сравнение студентов\n${header}\n${sep}\n${rows.join('\n')}`
+            };
+        }
 
         // 1. Точный расчёт по конкретному студенту ("что нужно Иванову до 5", "сколько пропусков у Петрова", "какой балл у ...")
         if (mentioned.length === 1 && /(сколько|балл|оцен|пропуск|прогул|нужно|до\s*[345]|аттестац|хватает)/i.test(ql)) {
@@ -362,9 +393,10 @@
                 `- Пропуски по болезни («б»): **${st.excused || 0}** (уважительные).`
             ];
             if (avg !== null) {
-                const to3 = avg < 3.0 ? neededFivesFor(st, 3.0) : 0;
-                const to4 = avg < 3.5 ? neededFivesFor(st, 3.5) : 0;
-                const to5 = avg < 4.5 ? neededFivesFor(st, 4.5) : 0;
+                const cnt = marksArr.length;
+                const to3 = avg < 3.0 ? neededFivesFor(avg, cnt, 3.0) : 0;
+                const to4 = avg < 3.5 ? neededFivesFor(avg, cnt, 3.5) : 0;
+                const to5 = avg < 4.5 ? neededFivesFor(avg, cnt, 4.5) : 0;
                 if (avg < 3.0) lines.push(`- До аттестации («3», от 3,00): нужно **${to3}** пятёрок подряд (минимум 3 оценки всего).`);
                 else if (avg < 3.5) lines.push(`- До «4» (3,50): нужно **${to4}** пятёрок подряд; до «5» (4,50) — **${to5}**.`);
                 else if (avg < 4.5) lines.push(`- До «5» (4,50): нужно **${to5}** пятёрок подряд.`);
@@ -372,10 +404,61 @@
             } else if (marksArr.length < 3) {
                 lines.push(`- Для аттестации нужно набрать минимум **${3 - marksArr.length}** оценки.`);
             }
-            return { matched: true, answer: lines.join('\n') };
+            return { matched: true, answer: lines.join('\n'), studentName: st.name };
         }
 
-        // 2. Списочные вопросы по группе ("кто отличники", "кто двоечники / в зоне риска", "у кого больше всего пропусков", "средний балл группы")
+        // 2. У кого меньше 4 оценок ("у кого меньше 4 оценок", "кому не хватает оценок", "кто без оценок")
+        if (/(?:меньше\s*4|менее\s*4|мало\s+оцен|не\s+хватает\s+оцен|до\s*4\s*оцен|кому\s+нужн\S*\s+оцен|кто\s+без\s+оцен)/i.test(ql)) {
+            const low = students
+                .map(s => ({ s, count: Array.isArray(s.marks) ? s.marks.length : 0, avg: parseAvg(s) }))
+                .filter(x => x.count < 4)
+                .sort((a, b) => a.count - b.count || String(a.s.name || '').localeCompare(String(b.s.name || ''), 'ru'));
+            const list = low.map(x => {
+                const avgStr = x.avg !== null ? x.avg.toFixed(2).replace('.', ',') : 'нет';
+                const absPart = x.s.absences ? `, прогулов «н»: ${x.s.absences}` : '';
+                return `- **${x.s.name}**: **${x.count} из 4** (ср. балл: ${avgStr}${absPart})`;
+            });
+            return {
+                matched: true,
+                answer: list.length
+                    ? `### Меньше 4 оценок (${list.length})\n${list.join('\n')}`
+                    : '### Меньше 4 оценок\nУ всех студентов в открытом журнале уже 4 и более оценок.'
+            };
+        }
+
+        // 3. Пограничные студенты ("кого можно вытянуть на 4 или 5", "кто пограничный")
+        if (/(?:погранич|вытянуть|дотянуть|рядом\s+с\s*[45]|на\s+балл\s+выше|подтянуть)/i.test(ql)) {
+            const list = stats.borderline.map(s => `- **${s.name}**: **${s.avg.toFixed(2).replace('.', ',')}** — до «${s.target.toFixed(2).replace('.', ',')}» нужно **${s.neededFives}** пятёрок подряд`);
+            return {
+                matched: true,
+                answer: list.length
+                    ? `### Пограничные студенты (${list.length})\n${list.join('\n')}`
+                    : '### Пограничные студенты\nПограничных студентов (рядом с 3,50 или 4,50) в открытом журнале нет.'
+            };
+        }
+
+        // 4. Топ-N лучших / отстающих ("топ-5 лучших", "топ-5 отстающих", "рейтинг группы")
+        if (/(?:топ[\s-]*\d*|лучши[хе](?:\s+\d+)?|сильн\S*\s+студент|худши[хе](?:\s+\d+)?|слаб\S*\s+студент|антитоп|рейтинг\s+группы)/i.test(ql)) {
+            const nMatch = ql.match(/\b(\d{1,2})\b/);
+            const limit = nMatch ? Math.max(3, Math.min(15, Number(nMatch[1]))) : 5;
+            const isWorst = /(худш|слаб|отста|снизу|антитоп)/i.test(ql);
+            const ranked = students
+                .map(s => ({ s, avg: parseAvg(s), count: Array.isArray(s.marks) ? s.marks.length : 0 }))
+                .filter(x => x.avg !== null)
+                .sort((a, b) => isWorst ? (a.avg - b.avg || b.count - a.count) : (b.avg - a.avg || b.count - a.count))
+                .slice(0, limit);
+            if (ranked.length === 0) {
+                return { matched: true, answer: '### Рейтинг группы\nВ открытом журнале пока недостаточно оценок для расчёта рейтинга.' };
+            }
+            const title = isWorst ? `### Топ-${ranked.length} с самым низким баллом` : `### Топ-${ranked.length} лучших студентов`;
+            const rows = ranked.map((x, idx) => `| ${idx + 1} | ${x.s.name} | **${x.avg.toFixed(2).replace('.', ',')}** | ${x.count} | ${x.s.absences || 0} |`);
+            return {
+                matched: true,
+                answer: `${title}\n| # | Студент | Ср. балл | Оценок | Пропуски «н» |\n| --- | --- | --- | --- | --- |\n${rows.join('\n')}`
+            };
+        }
+
+        // 5. Списочные вопросы по группе ("кто отличники", "кто двоечники / в зоне риска", "у кого больше всего пропусков", "средний балл группы")
         if (/(кто\s+отличник|отличники|лидеры)/i.test(ql)) {
             const list = stats.leaders.map(s => `- **${s.name}**: **${s.avg.toFixed(2).replace('.', ',')}**`);
             return {
@@ -386,7 +469,7 @@
             };
         }
         if (/(кто\s+(?:в\s+зоне\s+риска|двоечник|не\s*аттест|отста[её]т)|зона\s+риска|двоечники)/i.test(ql)) {
-            const list = stats.atRisk.map(s => `- **${s.name}**: ${s.reasons.join(', ')}`);
+            const list = stats.atRisk.map(s => `- **${s.name}**: ${s.reason || 'зона риска'}`);
             return {
                 matched: true,
                 answer: list.length
@@ -415,7 +498,7 @@
                     '### Показатели группы',
                     `- Студентов в журнале: **${stats.total}**`,
                     `- Средний балл: **${avgStr}**`,
-                    `- Успеваемость: **${stats.passPct}%**, качество знаний: **${stats.qualityPct}%**`,
+                    `- Успеваемость: **${stats.successPct}%**, качество знаний: **${stats.qualityPct}%**`,
                     `- В зоне риска: **${stats.atRisk.length}**, отличников: **${stats.leaders.length}**`
                 ].join('\n')
             };
@@ -1224,6 +1307,40 @@
         ].join('\n');
     }
 
+    function resolveFollowUpQuery(question, { lastStudent = '', lastReply = '' } = {}) {
+        const q = String(question || '').trim();
+        if (!q) return null;
+        const ql = q.toLowerCase();
+
+        // 1. Уточнение / редактура последнего ответа ("сделай короче", "перепиши мягче", "официальнее")
+        const isRewrite = q.length <= 160 &&
+            /(?:^|\s)(?:короче|сократи|уменьш|подробнее|разверни|мягче|добрее|строже|ж[её]стче|перепиши|переформулируй|официальнее|деловее|проще|добавь\s+в\s+текст|убери\s+из\s+текста)(?=\s|[.,!?]|$)/i.test(ql);
+        if (isRewrite && String(lastReply || '').trim()) {
+            const prev = String(lastReply).trim().slice(0, 2000);
+            return {
+                type: 'rewrite',
+                rewritePrompt: [
+                    'ИСХОДНЫЙ ТЕКСТ:',
+                    prev,
+                    '',
+                    `ПРАВКА ПРЕПОДАВАТЕЛЯ: ${q}`,
+                    'Перепиши текст с учётом правки. Сохрани все факты, фамилии и цифры без изменений. Без вступлений и смайликов.'
+                ].join('\n')
+            };
+        }
+
+        // 2. Ссылка местоимением на последнего обсуждавшегося студента ("напиши ему родителям", "сделай характеристику на него")
+        const hasPronoun = /(?:^|\s)(?:ему|ей|его|её|него|неё|нему|ней|этого\s+студента|этому\s+студенту|об\s+этом\s+студенте)(?=\s|[.,!?]|$)/i.test(ql);
+        if (hasPronoun && String(lastStudent || '').trim()) {
+            return {
+                type: 'student',
+                resolvedStudent: String(lastStudent).trim()
+            };
+        }
+
+        return null;
+    }
+
     function detectIntent(text) {
         const q = String(text || '').toLowerCase();
         if (/(характеристик)/i.test(q)) return 'characteristic';
@@ -1232,6 +1349,8 @@
         if (/(график|диаграмм|визуализ|чарт)/i.test(q)) return 'chart';
         if (/(родител|уведомлен|маме|папе)/i.test(q)) return 'parent';
         if (/(динамик|прогресс|тренд|вырос|просел|изменен)/i.test(q)) return 'dynamics';
+        if (/(тест|вопрос\S*\s+(?:к\s+)?(?:паре|уроку|зач[её]т|экзамен)|контрольн\S*\s+вопрос|опросник|квиз)/i.test(q)) return 'quiz';
+        if (/(комментари\S*\s+к\s+оценк|обратн\S*\s+связ|похвал\S*\s+студент|замечани\S*\s+студент)/i.test(q)) return 'feedback';
         if (/(сводк|отч[её]т|итоги группы)/i.test(q)) return 'summary';
         if (/(риск|неаттест|двоечник|долг)/i.test(q)) return 'risks';
         if (/(домашн|дз|практическ|задани)/i.test(q)) return 'homework';
@@ -1255,6 +1374,20 @@
             }
             case 'homework':
                 return `ФАКТЫ:\n${ctx}\n\nЗАДАЧА: придумай 2 практических/домашних задания по темам этого журнала строго по шаблону:\n- Вариант 1 (базовый, на «3–4»): формулировка + ожидаемый результат.\n- Вариант 2 (повышенный, на «5»): формулировка + ожидаемый результат.\n- Критерии оценки (кратко на «3», «4», «5»).`;
+            case 'quiz': {
+                const topicsList = Array.isArray(data?.topics) && data.topics.length > 0
+                    ? data.topics.slice(-6).map((t, i) => `${i + 1}. ${t}`).join('\n')
+                    : '';
+                const topicBlock = topicsList ? `\nТЕМЫ ЗАНЯТИЙ:\n${topicsList}` : '';
+                return `ФАКТЫ:\n${ctx}${topicBlock}\n\nЗАДАЧА: составь короткий проверочный тест/опрос к паре по темам выше строго по шаблону (без смайликов):\n### Вопросы\n1–3. Три базовых вопроса (короткий ответ или выбор).\n4–5. Два практических / прикладных вопроса.\n### Ключ ответов\nКраткие правильные ответы по пунктам 1–5.\n### Критерии\n«5» — 5/5, «4» — 4/5, «3» — 3/5.`;
+            }
+            case 'feedback': {
+                const target = studentName && Array.isArray(data?.students)
+                    ? data.students.find(s => s.name === studentName)
+                    : null;
+                const card = target ? `\nКАРТОЧКА СТУДЕНТА:\n${formatStudentCard(target)}` : '';
+                return `ФАКТЫ:\n${ctx}${card}\n\nЗАДАЧА: напиши короткий (1–2 предложения) конструктивный комментарий к оценке в МЭШ${target ? ` для студента ${target.name}` : ''}. Тон: доброжелательный и деловой, с конкретной рекомендацией, без канцелярита и смайликов.`;
+            }
             case 'curator':
                 return `ФАКТЫ:\n${ctx}${dynBlock}\n\nЗАДАЧА: напиши готовое короткое сообщение куратору группы (до 10 строк), которое можно сразу скопировать в чат:\n- Краткое приветствие и название предмета/группы.\n- Список студентов из зоны риска и с частыми «н» (строго из ФАКТОВ).\n- Конкретная просьба связаться с ними / родителями до аттестации.`;
             case 'parent':
@@ -2234,6 +2367,7 @@
         buildNanoInitialPrompts,
         cleanNanoResponse,
         tryAnswerDeterministicQuery,
+        resolveFollowUpQuery,
         findMentionedStudents,
         formatStudentCard,
         buildFreeQuestionPrompt,
