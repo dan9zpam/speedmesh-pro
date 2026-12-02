@@ -43,12 +43,12 @@
             count: 0 
         };
         
-        let cells = Array.from(row.querySelectorAll('[data-test-component*="markCell"]'));
+        let cells = Array.from(row.querySelectorAll('[data-test-component*="markCell"], [data-test-id*="markCell"]'));
         
         if (cells.length === 0 && targetElement) {
             const rect = targetElement.getBoundingClientRect();
             const centerY = rect.top + rect.height / 2;
-            const allCells = Array.from(document.querySelectorAll('[data-test-component*="markCell"]'));
+            const allCells = Array.from(document.querySelectorAll('[data-test-component*="markCell"], [data-test-id*="markCell"]'));
             cells = allCells.filter(c => {
                 const r = c.getBoundingClientRect();
                 return Math.abs((r.top + r.height / 2) - centerY) < 20; 
@@ -56,7 +56,7 @@
         }
         
         cells.forEach(cell => {
-            const attr = cell.getAttribute('data-test-component') || '';
+            const attr = cell.getAttribute('data-test-component') || cell.getAttribute('data-test-id') || '';
             // Пропускаем системные ячейки итогов
             if (attr.includes('_average') || attr.includes('internalMark')) return;
 

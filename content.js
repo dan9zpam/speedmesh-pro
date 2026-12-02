@@ -16,6 +16,18 @@ let isColumnPickerActive = false;
 let meshAbortProcess = false; 
 const cellStylesCache = new WeakMap(); 
 let undoHistoryStack = []; 
+const MARK_CELL_SEL = '[data-test-component*="markCell"], [data-test-id*="markCell"]';
+function findMarkCellNode(el) {
+    if (!el) return null;
+    if (el.hasAttribute?.('data-test-component') && String(el.getAttribute('data-test-component')).includes('markCell')) return el;
+    if (el.hasAttribute?.('data-test-id') && String(el.getAttribute('data-test-id')).includes('markCell')) return el;
+    return el.querySelector?.(MARK_CELL_SEL) || null;
+}
+function getMarkCellAttr(el) {
+    const node = findMarkCellNode(el);
+    if (!node) return null;
+    return node.getAttribute('data-test-component') || node.getAttribute('data-test-id') || null;
+}
 
 let initInterval = setInterval(() => {
     if (document.body) {
@@ -192,10 +204,10 @@ document.addEventListener('click', (e) => {
 
     // --- УДАЛЕНИЕ ОЦЕНКИ (ALT+CLICK) ---
     if (e.altKey) {
-        let cellAlt = e.target.closest('[data-test-component*="markCell"]');
+        let cellAlt = e.target.closest(MARK_CELL_SEL);
         if (cellAlt) {
             e.preventDefault(); e.stopPropagation();
-            let attr = cellAlt.getAttribute('data-test-component');
+            let attr = getMarkCellAttr(cellAlt);
             let parts = attr.replace('markCell-', '').split('_');
             const studentId = parts[0]; const lessonId = parts[1];
             let map = JSON.parse(window.sessionStorage.getItem('MESH_MARKS_MAP') || '{}');
@@ -278,7 +290,7 @@ function injectMainCSS() {
         .mesh-phantom-extra { top: 2px !important; right: 2px !important; left: auto !important; transform: none !important; padding: 1px 5px !important; font-size: 10px !important; line-height: 1.2 !important; }
         .mesh-phantom-extra:hover { transform: scale(1.12) !important; }
         .mesh-phantom-dormant { background-color: transparent !important; color: transparent !important; box-shadow: none !important; border: 1px dashed rgba(52, 152, 219, 0.4) !important; opacity: 0; transition: 0.2s; }
-        td:hover .mesh-phantom-dormant, [data-test-component]:hover .mesh-phantom-dormant { opacity: 1; color: #3498db !important; background-color: rgba(52, 152, 219, 0.1) !important; }
+        td:hover .mesh-phantom-dormant, [data-test-component]:hover .mesh-phantom-dormant, [data-test-id]:hover .mesh-phantom-dormant { opacity: 1; color: #3498db !important; background-color: rgba(52, 152, 219, 0.1) !important; }
         th.mesh-col-selectable { cursor: cell !important; box-shadow: inset 0 0 0 3px #3498db !important; background-color: rgba(52, 152, 219, 0.1) !important; transition: 0.2s; position: relative !important; }
         th.mesh-col-selectable:hover { background-color: rgba(52, 152, 219, 0.25) !important; }
         th.mesh-col-selected { box-shadow: inset 0 0 0 3px #2ecc71 !important; background-color: rgba(46, 204, 113, 0.25) !important; }
@@ -357,7 +369,7 @@ function isTotalColumn(td) {
 }
 
 function isCellUnlocked(el) {
-    let innerDiv = el.hasAttribute('data-test-component') ? el : el.querySelector('[data-test-component*="markCell"]');
+    let innerDiv = findMarkCellNode(el);
     if (el.getAttribute('data-mesh-dark-locked') === '1' || (innerDiv && innerDiv.getAttribute('data-mesh-dark-locked') === '1')) return false;
     if (innerDiv) {
         let disabledAttr = innerDiv.getAttribute('data-disabled-by');
@@ -453,7 +465,7 @@ let absenceClickSyncTimer = null;
 let absenceClickSyncTimerLate = null;
 function scheduleAbsenceModeSync(e) {
     if (!window.location.href.includes('/journal')) return;
-    if (e?.target?.closest?.('table, td, [role="gridcell"], [data-test-component*="markCell"], .mesh-phantom-grade, #mesh-task-center, #mesh-bottom-dock')) return;
+    if (e?.target?.closest?.('table, td, [role="gridcell"], [data-test-component*="markCell"], [data-test-id*="markCell"], .mesh-phantom-grade, #mesh-task-center, #mesh-bottom-dock')) return;
     if (absenceClickSyncTimer) clearTimeout(absenceClickSyncTimer);
     if (absenceClickSyncTimerLate) clearTimeout(absenceClickSyncTimerLate);
     absenceClickSyncTimer = setTimeout(() => {
@@ -478,7 +490,7 @@ function runCoreLogic() {
     let headers = Array.from(document.querySelectorAll('th, [role="columnheader"]'));
     window.currentHeaderCache = headers.map(h => ({ left: h.getBoundingClientRect().left, right: h.getBoundingClientRect().right, text: h.innerText.toLowerCase() }));
 
-    const markCells = Array.from(document.querySelectorAll('[data-test-component*="markCell"]'));
+    const markCells = Array.from(document.querySelectorAll(MARK_CELL_SEL));
     if (markCells.length === 0) {
         // Фоллбек на старый селектор, если нет маркселлов
         const rowsOld = document.querySelectorAll(SELECTORS.tableRows);
@@ -507,11 +519,11 @@ function runCoreLogic() {
 
         // Ищем ячейки внутри строки
         let cells = Array.from(row.querySelectorAll('td, [role="gridcell"]'));
-        if (cells.length === 0) cells = Array.from(row.querySelectorAll('[data-test-component*="markCell"]')).map(mc => mc.parentElement);
+        if (cells.length === 0) cells = Array.from(row.querySelectorAll(MARK_CELL_SEL)).map(mc => mc.parentElement);
         
         cells.forEach(c => {
             const hasJustSubmitted = !!c.querySelector('.api-success-badge');
-            let markCell = c.hasAttribute('data-test-component') ? c : c.querySelector('[data-test-component*="markCell"]');
+            let markCell = findMarkCellNode(c);
             let hasBlockingContent = hasJustSubmitted;
             let hasExistingGrade = false;
 
@@ -700,8 +712,7 @@ async function startSmartMatrixAPI(isAutoResume = false) {
     try {
 
     let pendingToSave = cells.map(c => {
-        let attrNode = c.hasAttribute('data-test-component') ? c : c.querySelector('[data-test-component*="markCell"]');
-        return { attr: attrNode ? attrNode.getAttribute('data-test-component') : null, grade: c.dataset.robotTargetGrade, weight: selectedWeight };
+        return { attr: getMarkCellAttr(c), grade: c.dataset.robotTargetGrade, weight: selectedWeight };
     }).filter(x => x.attr);
     sessionStorage.setItem('SPEEDMESH_PENDING_GRADES', JSON.stringify(pendingToSave));
     
@@ -751,9 +762,9 @@ async function startSmartMatrixAPI(isAutoResume = false) {
     if (!aupd_token || !profile_id) { task?.finish('error', 'Нет авторизации. Обновите страницу и войдите в МЭШ.'); sessionStorage.removeItem('SPEEDMESH_PENDING_GRADES'); alert("❌ Ошибка авторизации. Перехват токена не удался. Обновите страницу (F5)."); isRobotActive = false; return; }
 
     let stolenWeight2CfId = null; let stolenWeight1CfId = null; let allPageCfIds = new Set();
-    document.querySelectorAll('[data-test-component*="markCell"]').forEach(cell => {
-        let attr = cell.getAttribute('data-test-component');
-        let match = attr.match(/markCell[-_]\d+_\d+_(\d+)/);
+    document.querySelectorAll(MARK_CELL_SEL).forEach(cell => {
+        let attr = getMarkCellAttr(cell);
+        let match = attr ? attr.match(/markCell[-_]\d+_\d+_(\d+)/) : null;
         if (match) {
             let cfId = parseInt(match[1], 10);
             allPageCfIds.add(cfId);
@@ -776,8 +787,8 @@ async function startSmartMatrixAPI(isAutoResume = false) {
         cell.scrollIntoView({ behavior: "smooth", block: "center" });
         const ph = cell.querySelector('.mesh-phantom-grade'); if (ph) ph.style.display = 'none';
         
-        let attrNode = cell.hasAttribute('data-test-component') ? cell : cell.querySelector('[data-test-component*="markCell"]');
-        let attr = attrNode ? attrNode.getAttribute('data-test-component') : null;
+        let attr = getMarkCellAttr(cell);
+        let cellSuccess = false;
 
         if (attr) {
             let parts = attr.replace('markCell-', '').split('_');
@@ -872,13 +883,15 @@ async function startSmartMatrixAPI(isAutoResume = false) {
                 let errBadge = document.createElement('div');
                 errBadge.className = 'api-error-badge';
                 errBadge.title = lastErrTxt;
-                errBadge.innerHTML = '❌';
+                errBadge.innerHTML = `❌ ${gradeStr}`;
                 if (window.getComputedStyle(cell).position === 'static') cell.style.position = 'relative';
                 cell.appendChild(errBadge);
                 if (err === 1) firstFatalErrorLog = { server_response: lastErrTxt }; 
             }
-        } else { err++; (cell.querySelector('div') || cell).innerHTML = `<div class="api-error-badge">❌ Сбой</div>`; }
-        cell.removeAttribute('data-robot-target-grade'); if (ph) ph.remove(); 
+            cellSuccess = success;
+        } else { err++; (cell.querySelector('div') || cell).innerHTML = `<div class="api-error-badge">❌ Сбой (${gradeStr})</div>`; }
+        if (cellSuccess) { cell.removeAttribute('data-robot-target-grade'); if (ph) ph.remove(); }
+        else if (ph) { ph.style.display = ''; }
         task?.update({ current: i + 1, message: `Выставлено: ${ok}. Ошибок: ${err}.` });
         await sleep(10); // Сверхбыстрая отправка
     }

@@ -42,7 +42,7 @@
 
         let totalWeight = 0; 
         
-        let markCells = row.querySelectorAll('[data-test-component*="markCell-"], .mark-text');
+        let markCells = row.querySelectorAll('[data-test-component*="markCell-"], [data-test-id*="markCell-"], .mark-text');
         
         markCells.forEach(cell => {
             let clone = cell.cloneNode(true);

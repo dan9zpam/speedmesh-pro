@@ -468,6 +468,25 @@ test('occupied grade cells allow adding extra fast grades and absence mode disab
     assert.equal(s.w.document.querySelectorAll('.mesh-phantom-grade').length, 2);
 });
 
+test('grade submission works with modern MESH data-test-id="markCell-..." attribute', async t => {
+    const s = setup(t);
+    s.w.document.body.innerHTML = '<table><tr><td>Иванов Иван</td><td><div data-test-id="markCell-123_456_0"></div></td></tr></table>';
+    s.load('task_center.js'); s.load('content.js'); s.tick(50);
+    const cell = s.w.document.querySelector('[data-test-id^="markCell"]').parentElement;
+    const ph = cell.querySelector('.mesh-phantom-grade');
+    assert(ph, 'data-test-id markCell should receive a fast-grade phantom');
+    ph.dispatchEvent(new s.w.MouseEvent('mousedown', { bubbles: true, button: 0 }));
+    let postedBody = null;
+    s.w.fetch = async (url, opts) => {
+        postedBody = JSON.parse(opts.body);
+        return { ok: true, json: async () => ({ id: 99 }) };
+    };
+    s.w.document.getElementById('mesh-robot-btn').click(); await s.flush();
+    assert.equal(postedBody.student_profile_id, 123);
+    assert.equal(postedBody.schedule_lesson_id, 456);
+    assert(cell.querySelector('.api-success-badge'));
+});
+
 test('MESH Нет оценок export is an empty journal, while an unknown XLSX remains an error', async t => {
     const s = setup(t), api = summary(s);
     const empty = await workbook(`<row r="1">${str('A1', 'Нет оценок')}</row>`);

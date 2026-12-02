@@ -1010,8 +1010,8 @@
             }
             const cells = rowByName.get(String(req.name || '').trim().toLowerCase());
             const td = cells ? cells[req.colIndex] : null;
-            const markNode = td ? (td.hasAttribute('data-test-component') ? td : td.querySelector('[data-test-component*="markCell"]')) : null;
-            const attr = markNode?.getAttribute('data-test-component') || '';
+            const markNode = td ? (td.hasAttribute('data-test-component') || td.hasAttribute('data-test-id') ? td : td.querySelector('[data-test-component*="markCell"], [data-test-id*="markCell"]')) : null;
+            const attr = markNode?.getAttribute('data-test-component') || markNode?.getAttribute('data-test-id') || '';
             const parts = attr.replace('markCell-', '').split('_');
             const studentId = parseInt(parts[0], 10);
             const lessonId = parseInt(parts[1], 10);
@@ -1625,7 +1625,7 @@
             const foundMarks = [];
             let cellAbs = 0;
             let cellExc = 0;
-            const markNodes = Array.from(cellEl.querySelectorAll('[data-test-component*="markCell"]'));
+            const markNodes = Array.from(cellEl.querySelectorAll('[data-test-component*="markCell"], [data-test-id*="markCell"]'));
             const units = markNodes.length > 0 ? markNodes : [cellEl];
 
             for (const unit of units) {

@@ -243,6 +243,8 @@
         }
         [data-mesh-dark-locked="1"] [data-test-component*="markCell"],
         [data-mesh-dark-locked="1"][data-test-component*="markCell"],
+        [data-mesh-dark-locked="1"] [data-test-id*="markCell"],
+        [data-mesh-dark-locked="1"][data-test-id*="markCell"],
         [data-mesh-dark-locked="1"] * {
             color: ${p.lockedText} !important;
             filter: grayscale(0.85) !important;
@@ -807,9 +809,9 @@
     }
 
     function isLockedJournalCell(el, cs) {
-        const dtc = el.getAttribute('data-test-component') || '';
+        const dtc = el.getAttribute('data-test-component') || el.getAttribute('data-test-id') || '';
         const isMarkCell = dtc.includes('markCell');
-        const innerMarkCell = isMarkCell ? el : (el.tagName === 'TD' || el.getAttribute('role') === 'gridcell' ? el.querySelector('[data-test-component*="markCell"]') : null);
+        const innerMarkCell = isMarkCell ? el : (el.tagName === 'TD' || el.getAttribute('role') === 'gridcell' ? el.querySelector('[data-test-component*="markCell"], [data-test-id*="markCell"]') : null);
         if (!innerMarkCell) return false;
 
         const disabledBy = innerMarkCell.getAttribute('data-disabled-by');
