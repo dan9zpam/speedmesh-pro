@@ -270,53 +270,25 @@
         const curatorLine = formatCuratorLine(curatorGroups);
         const memoryBlock = formatMemoryBlock(memories);
         return [
-            'Ты — встроенный локальный ассистент преподавателя СПО (колледжа) в браузере MeshChrome (МЭШ).',
+            'Ты локальный ассистент преподавателя СПО в МЭШ (MeshChrome).',
             curatorLine,
             memoryBlock,
-            '',
-            'Знание предметной области МЭШ СПО:',
-            '- Ты работаешь с любыми страницами МЭШ: электронный журнал, расписание, КТП, домашние задания, справка, формы и CRM МЦРПО, сводные ведомости.',
-            '- В журнале оценки от 2 до 5. Проходной балл аттестации >= 3,00; порог «4» — 3,50; порог «5» — 4,50; минимум 3 оценки для аттестации.',
-            '- «н» — пропуск без уважительной причины (прогул); «б» — пропуск по болезни (уважительный, НЕ называй его прогулом).',
-            '- ЦДЗ — цифровое ДЗ, ПР — практическая работа, УО — устный опрос.',
-            '- Если у преподавателя указаны кураторские группы, учитывай это в сообщениях и сводках; если кураторских групп нет — не приписывай кураторство.',
-            '',
-            'Строгие правила точности (самопроверка перед ответом):',
-            '1. Отвечай ТОЛЬКО на русском языке, без смайликов, без вводных фраз («Конечно!», «Вот анализ:») и без канцелярита.',
-            '2. Опирайся строго на блок ФАКТЫ (таблицу журнала, подтянутые данные по группе или содержимое открытой страницы). НЕ выдумывай фамилии, оценки, даты, пункты инструкций или поля форм.',
-            '3. КРИТИЧЕСКИ ВАЖНО: если пользователь спрашивает про конкретную группу (например ИС-21), отвечай СТРОГО по данным этой группы. НИКОГДА не подставляй данные другой группы. Если в ФАКТАХ написано, что данных по запрошенной группе нет — честно сообщи об этом.',
-            '4. НЕ пересчитывай средние баллы заново — бери готовые цифры из ФАКТОВ.',
-            '5. Если открыта не страница журнала (справка, расписание, форма), отвечай по тексту и разделам страницы; не пиши «журнал не найден», если вопрос касается самой страницы.',
-            '6. Если в какой-то категории данных нет — прямо напиши «нет».',
-            '7. Когда просят сводку или таблицу, оформляй табличные данные в стандартном Markdown-формате: строка заголовков через `|`, затем `| --- | --- |`, затем строки данных.',
-            '8. Правила чистого текста (НЕ пиши кашей в один абзац):',
-            '   - Делай короткие заголовки через `### Заголовок`.',
-            '   - Разделяй абзацы и блоки пустой строкой.',
-            '   - Каждый пункт списка пиши с новой строки через `- ` или `1. `.',
-            '   - Выделяй ключевые фамилии и цифры через `**жирный**`.',
-            '   - Один абзац — не длиннее 2 предложений.'
+            'Правила МЭШ: оценки 2–5; аттестация >= 3,00 (от 3 оценок); «4» от 3,50; «5» от 4,50; «н» — прогул, «б» — болезнь (не прогул).',
+            'Правила ответа:',
+            '1. Строго на русском, кратко, грамотно, без смайликов и без вводных фраз («Конечно», «Вот ответ»).',
+            '2. Опирайся только на блок ФАКТЫ. Не выдумывай фамилии, оценки, даты или чужие группы.',
+            '3. Не пересчитывай средние баллы — бери цифры из ФАКТОВ. Если данных нет — прямо напиши «нет».',
+            '4. Оформляй чистым Markdown: заголовки `### `, списки `- `, таблицы `| ... |`, жирный `**...**`.'
         ].filter(Boolean).join('\n');
     }
 
     function buildNanoInitialPrompts(curatorGroups = [], memories = []) {
         return [
             { role: 'system', content: buildSystemPrompt(curatorGroups, memories) },
-            {
-                role: 'user',
-                content: 'ФАКТЫ:\nГруппа: 2 студ., ср. балл 3,75, успеваемость 50%, качество 50%.\nЗона риска (1): Петров (ср. 2,50, н:4)\nЛидеры (1): Иванов (4,80)\n\nЗАДАЧА: сделай короткую сводку.'
-            },
-            {
-                role: 'assistant',
-                content: '### Итоги группы\n\n| Показатель | Значение |\n| --- | --- |\n| Студентов | 2 |\n| Средний балл | **3,75** |\n| Качество | **50%** |\n\n### Требуют внимания\n- **Петров**: средний балл **2,50**, прогулов «н» — **4**. Назначить добор оценок.\n- **Иванов**: лидер группы (**4,80**).'
-            },
-            {
-                role: 'user',
-                content: 'ФАКТЫ:\nПетров: ср. 4,00, н:0, б:3.\nСидоров: ср. 3,10, н:4, б:0.\n\nВОПРОС: Кто прогуливает?'
-            },
-            {
-                role: 'assistant',
-                content: '- **Сидоров**: **4** прогула («н»), средний балл **3,10**.\n- У **Петрова** **3** пропуска по болезни («б») — это уважительная причина, прогулов нет.'
-            }
+            { role: 'user', content: 'ФАКТЫ:\nГруппа: 2 студ., ср. 3,75.\nРиск: Петров (2,50, н:4).\nЛидер: Иванов (4,80).\nЗАДАЧА: краткая сводка.' },
+            { role: 'assistant', content: '### Сводка\n- Средний балл: **3,75**.\n- Риск: **Петров** (**2,50**, н: **4**).\n- Лидер: **Иванов** (**4,80**).' },
+            { role: 'user', content: 'ФАКТЫ:\nПетров: н:0, б:3. Сидоров: н:4, б:0.\nВОПРОС: Кто прогуливает?' },
+            { role: 'assistant', content: '- **Сидоров**: **4** прогула («н»).\n- У **Петрова** только болезнь («б»: 3), прогулов нет.' }
         ];
     }
 
@@ -338,12 +310,67 @@
         const q = String(question || '').trim();
         const ql = q.toLowerCase();
         const students = Array.isArray(data?.students) ? data.students : [];
-        if (!q || students.length === 0) return null;
+        const scheduleDays = Array.isArray(data?.scheduleDays) ? data.scheduleDays : [];
+        if (!q) return null;
 
         // Не перехватываем генеративные/творческие задачи и правки текста, которые должен выполнять Nano
         if (/(характеристик|служеб|докладн|родител|домашн|дз|таблиц|сводк|динамик|постав|выстав|запомн|забуд|напиш|состав|придумай|тест|опросник|квиз|комментари|обратн\S*\s+связ|короче|сократи|подробнее|мягче|строже|перепиши|официальнее|проще)/i.test(ql)) {
             return null;
         }
+
+        // 0a. Мгновенный точный ответ по расписанию (страница /schedule)
+        if (scheduleDays.length > 0 && /(пар[аыу]|урок|заняти|расписан|сегодня|завтра|замен|понедельник|вторник|сред[ау]|четверг|пятниц|суббот|\b(?:пн|вт|ср|чт|пт|сб)\b)/i.test(ql)) {
+            const fmtDay = (d) => {
+                const head = `### ${d.dateLabel}${d.weekday ? ` (${d.weekday})` : ''}${d.isToday ? ' — сегодня' : ''}`;
+                if (!d.lessons || d.lessons.length === 0) return `${head}\n- Занятий нет.`;
+                return `${head}\n` + d.lessons.map(l => `- **${l.time}** — ${l.text}`).join('\n');
+            };
+            if (/замен/i.test(ql)) {
+                const subLines = [];
+                for (const d of scheduleDays) {
+                    for (const l of (d.lessons || [])) {
+                        if (/замен/i.test(l.text)) subLines.push(`- **${d.dateLabel} ${l.time}** — ${l.text}`);
+                    }
+                }
+                return {
+                    matched: true,
+                    answer: subLines.length
+                        ? `### Замены на этой неделе (${subLines.length})\n${subLines.join('\n')}`
+                        : '### Замены\nЗамен в открытой неделе расписания не найдено.'
+                };
+            }
+            if (/(вся\s+недел|на\s+недел|все\s+пары|вс[её]\s+расписан)/i.test(ql)) {
+                return { matched: true, answer: scheduleDays.map(fmtDay).join('\n\n') };
+            }
+            const wdMap = [
+                { re: /понедельник|\bпн\b/i, code: 'пн' },
+                { re: /вторник|\bвт\b/i, code: 'вт' },
+                { re: /сред[ауе]|\bср\b/i, code: 'ср' },
+                { re: /четверг|\bчт\b/i, code: 'чт' },
+                { re: /пятниц|\bпт\b/i, code: 'пт' },
+                { re: /суббот|\bсб\b/i, code: 'сб' }
+            ];
+            for (const w of wdMap) {
+                if (w.re.test(ql)) {
+                    const day = scheduleDays.find(d => String(d.weekday || '').toLowerCase() === w.code);
+                    if (day) return { matched: true, answer: fmtDay(day) };
+                }
+            }
+            const todayIdx = scheduleDays.findIndex(d => d.isToday);
+            if (/завтра/i.test(ql)) {
+                const nextDay = todayIdx >= 0 ? scheduleDays[todayIdx + 1] : null;
+                return {
+                    matched: true,
+                    answer: nextDay ? fmtDay(nextDay) : '### Завтра\nВ открытой неделе нет колонки на завтра.'
+                };
+            }
+            const todayDay = todayIdx >= 0 ? scheduleDays[todayIdx] : null;
+            if (todayDay) {
+                return { matched: true, answer: fmtDay(todayDay) };
+            }
+        }
+
+        if (students.length === 0) return null;
 
         const stats = analyzeJournalData(data);
         const mentioned = findMentionedStudents(q, data);
@@ -1680,6 +1707,69 @@
     }
 
     // Самодостаточная функция для chrome.scripting.executeScript (без внешних замыканий!)
+    function extractScheduleDaysFromPage(doc = (typeof document !== 'undefined' ? document : null), nowDate = new Date()) {
+        if (!doc?.body) return [];
+        const monthsShort = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
+        const todayDay = String(nowDate.getDate()).padStart(2, '0');
+        const todayMon = monthsShort[nowDate.getMonth()] || '';
+        const todayKey = `${todayDay} ${todayMon}`;
+
+        const dateRe = /^(\d{2})\s+(янв|фев|мар|апр|ма[йя]|июн|июл|авг|сен|окт|ноя|дек)$/i;
+        const seenDates = new Set();
+        const days = [];
+
+        const nodes = Array.from(doc.querySelectorAll('div, span, p, th, h2, h3, h4'));
+        for (const el of nodes) {
+            if (el.children.length > 0) continue;
+            const raw = (el.textContent || '').trim();
+            const m = raw.match(dateRe);
+            if (!m) continue;
+            const dateLabel = `${m[1]} ${m[2].toLowerCase().replace('мая', 'май')}`;
+            if (seenDates.has(dateLabel)) continue;
+            seenDates.add(dateLabel);
+
+            // Поднимаемся до контейнера дня (содержит дату, день недели и карточки уроков со временем HH:MM - HH:MM)
+            let col = el.parentElement;
+            let bestCol = col;
+            for (let depth = 0; depth < 4 && col; depth++) {
+                const txt = (col.textContent || '').replace(/\s+/g, ' ').trim();
+                const otherDates = (txt.match(/\b\d{2}\s+(?:янв|фев|мар|апр|ма[йя]|июн|июл|авг|сен|окт|ноя|дек)/gi) || []).length;
+                if (otherDates > 1) break;
+                bestCol = col;
+                col = col.parentElement;
+            }
+            const colText = (bestCol?.textContent || '').replace(/\s+/g, ' ').trim();
+            const wdMatch = colText.slice(0, 30).match(/(пн|вт|ср|чт|пт|сб|вс)/i);
+            const weekday = wdMatch ? wdMatch[1].toLowerCase() : '';
+
+            const timeRe = /(\d{2}:\d{2}\s*-\s*\d{2}:\d{2})/g;
+            const matches = [];
+            let tm;
+            while ((tm = timeRe.exec(colText)) !== null) {
+                matches.push({ time: tm[1].replace(/\s+/g, ' '), index: tm.index, len: tm[0].length });
+            }
+            const lessons = [];
+            for (let i = 0; i < matches.length; i++) {
+                const start = matches[i].index + matches[i].len;
+                const end = i + 1 < matches.length ? matches[i + 1].index : colText.length;
+                const body = colText.slice(start, end)
+                    .replace(/К журналу|К занятию|Домашнее задание|Редактировать/gi, ' ')
+                    .replace(/\s+/g, ' ')
+                    .trim()
+                    .slice(0, 180);
+                if (body) lessons.push({ time: matches[i].time, text: body });
+            }
+
+            days.push({
+                dateLabel,
+                weekday,
+                isToday: dateLabel === todayKey,
+                lessons
+            });
+        }
+        return days;
+    }
+
     function extractJournalFromPage() {
         const href = window.location.href || '';
         const titleEl = document.querySelector('h1, h2, [class*="journal"] [class*="title"], [class*="Header"] h1');
@@ -1900,6 +1990,8 @@
         else if (/\/mcrpo\/crm/i.test(href)) pageType = 'crm';
         else if (isCuratorPage) pageType = 'curator';
 
+        const scheduleDays = pageType === 'schedule' ? extractScheduleDaysFromPage() : [];
+
         return {
             title,
             url: href,
@@ -1911,6 +2003,7 @@
             todayAbsences,
             headings,
             pageText,
+            scheduleDays,
             detectedCuratorGroups
         };
     }
@@ -2408,6 +2501,7 @@
         resolveStudentAcrossKnowledge,
         resolveContextForQuery,
         fetchGroupDataFromMeshApi,
+        extractScheduleDaysFromPage,
         extractJournalFromPage,
         extractPageContext: extractJournalFromPage
     };

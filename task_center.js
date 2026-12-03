@@ -326,12 +326,32 @@
             .mesh-ai-editor-foot { display:flex; justify-content:space-between; align-items:center; gap:6px; }
 
             #mesh-ai-pop-reply {
-                max-height:240px; overflow:auto; padding:9px 11px; border-radius:13px;
-                background:var(--mesh-tc-glass-elevated, rgba(255, 255, 255, 0.56));
+                max-height:290px; overflow-y:auto; padding:8px; border-radius:14px;
+                background:var(--mesh-tc-glass-elevated, rgba(255, 255, 255, 0.42));
                 border:1px solid var(--mesh-tc-glass-border, rgba(15, 23, 42, 0.1));
-                font-size:12px; line-height:1.48; white-space:pre-wrap; word-break:break-word;
+                font-size:12px; line-height:1.48; word-break:break-word;
+                display:flex; flex-direction:column; gap:7px;
             }
             #mesh-ai-pop-reply[hidden] { display:none !important; }
+            .mesh-ai-chat-msg {
+                max-width:92%; padding:7px 10px; border-radius:12px;
+                font-size:12px; line-height:1.48; word-break:break-word;
+            }
+            .mesh-ai-chat-user {
+                align-self:flex-end;
+                background:var(--mesh-tc-glass-accent-soft, rgba(37, 99, 235, 0.16));
+                border:1px solid var(--mesh-tc-accent, rgba(37, 99, 235, 0.35));
+                color:var(--mesh-tc-text, #0f172a);
+                border-bottom-right-radius:4px;
+                white-space:pre-wrap;
+            }
+            .mesh-ai-chat-bot {
+                align-self:flex-start; width:100%; max-width:100%;
+                background:var(--mesh-tc-glass-btn, rgba(255, 255, 255, 0.68));
+                border:1px solid var(--mesh-tc-glass-border, rgba(15, 23, 42, 0.1));
+                color:var(--mesh-tc-text, #0f172a);
+                border-bottom-left-radius:4px;
+            }
             #mesh-ai-pop-reply table { width:100%; border-collapse:collapse; font-size:11px; margin:4px 0; }
             #mesh-ai-pop-reply th, #mesh-ai-pop-reply td { border:1px solid var(--mesh-tc-glass-border, rgba(15, 23, 42, 0.12)); padding:4px 6px; text-align:left; }
             #mesh-ai-pop-reply th { background:var(--mesh-tc-glass-btn, rgba(255, 255, 255, 0.6)); font-weight:600; }
@@ -501,6 +521,7 @@
 
         let compactNanoSession = null;
         let compactBusy = false;
+        let compactAbortController = null;
         let compactPendingGrade = null;
         let lastReplyKind = '';
         let compactLastStudent = '';
@@ -593,23 +614,43 @@
             return snap;
         }
 
-        function renderCompactReply(text, kind = '') {
+        function appendUserBubble(text) {
+            const raw = String(text || '').trim();
+            if (!raw) return null;
+            aiReply.hidden = false;
+            const el = document.createElement('div');
+            el.className = 'mesh-ai-chat-msg mesh-ai-chat-user';
+            el.textContent = raw;
+            aiReply.append(el);
+            aiReply.scrollTop = aiReply.scrollHeight;
+            return el;
+        }
+
+        function renderCompactReply(text, kind = '', bubbleEl = null) {
             const bridge = window.MeshChromeBridge;
             lastReplyKind = kind;
             const raw = String(text || '');
-            if (raw && !/^(?:Gemini Nano анализирует|Подтягиваю данные|Ищу данные)/i.test(raw)) {
+            const isStatus = /^(?:Gemini Nano анализирует|Подтягиваю данные|Ищу данные)/i.test(raw);
+            if (raw && !isStatus) {
                 compactLastReply = raw;
             }
             aiReply.hidden = false;
             aiReply.dataset.rawText = raw;
-            if (aiReplyBar) aiReplyBar.hidden = !text;
+            if (aiReplyBar) aiReplyBar.hidden = !raw;
             if (aiDl) aiDl.hidden = !(kind === 'characteristic' || kind === 'memo');
             if (aiHw) aiHw.hidden = kind !== 'homework';
-            if (bridge && typeof bridge.renderMarkdownInto === 'function') {
-                bridge.renderMarkdownInto(aiReply, text);
-            } else {
-                aiReply.textContent = String(text || '');
+            const target = bubbleEl && bubbleEl.isConnected ? bubbleEl : document.createElement('div');
+            if (!target.isConnected) {
+                target.className = 'mesh-ai-chat-msg mesh-ai-chat-bot';
+                aiReply.append(target);
             }
+            if (bridge && typeof bridge.renderMarkdownInto === 'function') {
+                bridge.renderMarkdownInto(target, raw);
+            } else {
+                target.textContent = raw;
+            }
+            aiReply.scrollTop = aiReply.scrollHeight;
+            return target;
         }
 
         const SECTION_PRIORITIES = {
@@ -731,8 +772,11 @@
 
         function setBusyUI(next) {
             compactBusy = next;
-            aiSend.disabled = next;
-            aiInput.disabled = next;
+            if (aiSend) {
+                aiSend.textContent = next ? 'Стоп' : 'Отправить';
+                aiSend.type = next ? 'button' : 'submit';
+                aiSend.disabled = false;
+            }
             if (aiCharRun) aiCharRun.disabled = next;
             aiQuickGrid.querySelectorAll('button').forEach(b => { b.disabled = next; });
         }
@@ -740,7 +784,8 @@
         async function runNanoPrompt(finalPrompt, replyKind = '', resetSession = false) {
             if (compactBusy) return;
             setBusyUI(true);
-            renderCompactReply('Gemini Nano анализирует локально...', '');
+            compactAbortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            const botBubble = renderCompactReply('Gemini Nano анализирует локально...', '');
             try {
                 const lm = window.LanguageModel || self.ai?.languageModel;
                 if (!lm || typeof lm.create !== 'function') {
@@ -753,38 +798,53 @@
                 const initialPrompts = bridge?.buildNanoInitialPrompts
                     ? bridge.buildNanoInitialPrompts(curatorGroups, teacherMemories)
                     : [{ role: 'system', content: systemPrompt }];
-                if (compactNanoSession && (resetSession || (compactNanoSession.inputQuota > 0 && compactNanoSession.inputUsage / compactNanoSession.inputQuota > 0.75))) {
+                if (compactNanoSession && (resetSession || (compactNanoSession.inputQuota > 0 && compactNanoSession.inputUsage / compactNanoSession.inputQuota > 0.72))) {
                     try { compactNanoSession.destroy(); } catch {}
                     compactNanoSession = null;
                 }
                 if (!compactNanoSession) {
                     try {
                         compactNanoSession = await lm.create({
-                            temperature: 0.25,
-                            topK: 16,
+                            temperature: 0.1,
+                            topK: 3,
                             initialPrompts,
                             expectedOutputs: [{ type: 'text', languages: ['ru'] }]
                         });
                     } catch {
-                        compactNanoSession = await lm.create({ systemPrompt, temperature: 0.25, topK: 16 });
+                        compactNanoSession = await lm.create({ systemPrompt, temperature: 0.1, topK: 3 });
                     }
                 }
                 let replyText = '';
+                const opts = compactAbortController ? { signal: compactAbortController.signal } : undefined;
                 if (typeof compactNanoSession.promptStreaming === 'function') {
-                    for await (const chunk of compactNanoSession.promptStreaming(finalPrompt)) {
+                    const stream = opts
+                        ? compactNanoSession.promptStreaming(finalPrompt, opts)
+                        : compactNanoSession.promptStreaming(finalPrompt);
+                    for await (const chunk of stream) {
                         replyText = (replyText && chunk.startsWith(replyText)) ? chunk : replyText + chunk;
-                        aiReply.textContent = replyText;
+                        botBubble.textContent = replyText;
+                        aiReply.scrollTop = aiReply.scrollHeight;
                     }
                 } else {
-                    replyText = await compactNanoSession.prompt(finalPrompt);
+                    replyText = opts
+                        ? await compactNanoSession.prompt(finalPrompt, opts)
+                        : await compactNanoSession.prompt(finalPrompt);
                 }
                 const cleaned = bridge?.cleanNanoResponse ? bridge.cleanNanoResponse(replyText) : String(replyText || '').trim();
-                renderCompactReply(cleaned || 'Пустой ответ от Gemini Nano.', replyKind);
+                renderCompactReply(cleaned || 'Пустой ответ от Gemini Nano.', replyKind, botBubble);
             } catch (err) {
-                if (compactNanoSession) { try { compactNanoSession.destroy(); } catch {} compactNanoSession = null; }
-                renderCompactReply(err?.message || 'Ошибка Gemini Nano', '');
+                if (err?.name === 'AbortError') {
+                    const partial = (botBubble?.textContent || '').trim();
+                    const keep = partial && !partial.startsWith('Gemini Nano анализирует') ? `${partial}\n\n_(остановлено)_` : 'Генерация остановлена.';
+                    renderCompactReply(keep, replyKind, botBubble);
+                } else {
+                    if (compactNanoSession) { try { compactNanoSession.destroy(); } catch {} compactNanoSession = null; }
+                    renderCompactReply(err?.message || 'Ошибка Gemini Nano', '', botBubble);
+                }
             } finally {
+                compactAbortController = null;
                 setBusyUI(false);
+                aiInput?.focus();
             }
         }
 
@@ -916,6 +976,7 @@
             aiCharPanel.hidden = true;
             aiEditor.hidden = true;
             aiEditBtn.classList.remove('active');
+            appendUserBubble(question);
             const bridge = window.MeshChromeBridge;
             if (bridge?.parseMemoryCommand) {
                 const memCmd = bridge.parseMemoryCommand(question);
@@ -1025,7 +1086,12 @@
                 ? bridge.resolveFollowUpQuery(question, { lastStudent: compactLastStudent, lastReply: compactLastReply })
                 : null;
             if (followUp?.type === 'rewrite' && followUp.rewritePrompt) {
-                await runNanoPrompt(followUp.rewritePrompt, lastReplyKind, true);
+                // Если сессия Nano уже жива, шлём короткую правку прямо в неё (быстрее в 3 раза и помнит контекст)
+                if (compactNanoSession) {
+                    await runNanoPrompt(`${question}. Сохрани все факты, фамилии и цифры без изменений. Без вступлений и смайликов.`, lastReplyKind, false);
+                } else {
+                    await runNanoPrompt(followUp.rewritePrompt, lastReplyKind, false);
+                }
                 return;
             }
             const resolvedFollowUpStudent = followUp?.type === 'student' ? followUp.resolvedStudent : '';
@@ -1191,10 +1257,12 @@
         };
         if (aiClear) {
             aiClear.onclick = () => {
+                if (compactAbortController) { try { compactAbortController.abort(); } catch {} compactAbortController = null; }
+                if (compactNanoSession) { try { compactNanoSession.destroy(); } catch {} compactNanoSession = null; }
                 compactLastStudent = '';
                 compactLastReply = '';
                 aiReply.hidden = true;
-                aiReply.textContent = '';
+                aiReply.innerHTML = '';
                 aiReply.dataset.rawText = '';
                 if (aiReplyBar) aiReplyBar.hidden = true;
                 if (aiNanoGuide) aiNanoGuide.hidden = true;
@@ -1215,12 +1283,30 @@
             };
         });
 
-        aiForm.addEventListener('submit', (e) => {
-            e.preventDefault();
+        function submitCompactInput() {
+            if (compactBusy) return;
             const q = (aiInput.value || '').trim();
             if (!q) return;
             aiInput.value = '';
             runCompactQuestion(q);
+        }
+
+        aiSend.addEventListener('click', (e) => {
+            if (compactBusy) {
+                e.preventDefault();
+                if (compactAbortController) { try { compactAbortController.abort(); } catch {} }
+            }
+        });
+        aiInput.addEventListener('keydown', (e) => {
+            if ((e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter') && !e.shiftKey && !e.isComposing) {
+                e.preventDefault();
+                e.stopPropagation();
+                submitCompactInput();
+            }
+        });
+        aiForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            submitCompactInput();
         });
         aiClose.onclick = () => setCompactOpen(false);
         aiLauncher.onclick = () => setCompactOpen(aiPopover.hidden);

@@ -942,3 +942,75 @@ test('expanded deterministic solver (compare, <4 marks, borderline, top-N), quiz
 
     assert.equal(bridge.resolveFollowUpQuery('Кто отличники?', { lastStudent: 'Петров Пётр', lastReply: 'test' }), null);
 });
+
+test('structured schedule parser answers today/tomorrow/weekday/substitutions deterministically and Enter submits chat bubbles', () => {
+    const dom = new JSDOM(`<!doctype html><html><body>
+        <main>
+            <div class="day-col">
+                <div class="day-head"><span>03 дек</span><span>чт</span></div>
+                <div class="lesson">11:00 - 11:45 ОП.05 Веб-разработка ИС-21 Замена с Иванов И.И.</div>
+                <div class="lesson">13:10 - 13:55 МДК.01.01 Проектирование ИС-22 каб. 202</div>
+            </div>
+            <div class="day-col">
+                <div class="day-head"><span>04 дек</span><span>пт</span></div>
+                <div class="lesson">09:00 - 09:45 ОП.05 Веб-разработка ИС-21 каб. 105</div>
+            </div>
+        </main>
+    </body></html>`, { url: 'https://school.mos.ru/spo/teacher/account/schedule', runScripts: 'dangerously' });
+
+    const days = bridge.extractScheduleDaysFromPage(dom.window.document, new Date(2026, 11, 3));
+    assert.equal(days.length, 2);
+    assert.equal(days[0].dateLabel, '03 дек');
+    assert.equal(days[0].weekday, 'чт');
+    assert.equal(days[0].isToday, true);
+    assert.equal(days[0].lessons.length, 2);
+    assert.equal(days[1].dateLabel, '04 дек');
+    assert.equal(days[1].weekday, 'пт');
+    assert.equal(days[1].isToday, false);
+
+    const pageData = { pageType: 'schedule', students: [], scheduleDays: days };
+    const todayAns = bridge.tryAnswerDeterministicQuery('Какие у меня сегодня пары?', pageData);
+    assert.equal(todayAns.matched, true);
+    assert.match(todayAns.answer, /03 дек \(чт\) — сегодня/);
+    assert.match(todayAns.answer, /11:00 - 11:45/);
+    assert.ok(!todayAns.answer.includes('09:00 - 09:45'));
+
+    const tomAns = bridge.tryAnswerDeterministicQuery('Что завтра?', pageData);
+    assert.equal(tomAns.matched, true);
+    assert.match(tomAns.answer, /04 дек \(пт\)/);
+    assert.match(tomAns.answer, /09:00 - 09:45/);
+
+    const subAns = bridge.tryAnswerDeterministicQuery('Какие замены на этой неделе?', pageData);
+    assert.equal(subAns.matched, true);
+    assert.match(subAns.answer, /Замены на этой неделе \(1\)/);
+    assert.match(subAns.answer, /11:00 - 11:45/);
+
+    // Enter key submits into multi-turn chat bubbles in task_center.js
+    dom.window.chrome = {
+        storage: {
+            local: {
+                get: (_k, cb) => cb ? cb({}) : Promise.resolve({}),
+                set: () => Promise.resolve()
+            }
+        }
+    };
+    dom.window.MeshChromeBridge = bridge;
+    const taskCenterSrc = fs.readFileSync(path.join(__dirname, '..', 'task_center.js'), 'utf8');
+    dom.window.eval(taskCenterSrc);
+
+    const doc = dom.window.document;
+    doc.getElementById('mesh-ai-launcher').click();
+    const inp = doc.getElementById('mesh-ai-pop-input');
+    inp.value = 'Что ты помнишь?';
+    inp.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }));
+
+    assert.equal(inp.value, '');
+    const userMsgs = doc.querySelectorAll('.mesh-ai-chat-user');
+    const botMsgs = doc.querySelectorAll('.mesh-ai-chat-bot');
+    assert.equal(userMsgs.length, 1);
+    assert.equal(userMsgs[0].textContent, 'Что ты помнишь?');
+    assert.equal(botMsgs.length, 1);
+    assert.match(botMsgs[0].textContent, /Память Gemini Nano/);
+
+    dom.window.close();
+});
