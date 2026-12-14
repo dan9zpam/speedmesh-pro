@@ -223,43 +223,143 @@
         return lines.join('\n');
     }
 
+    const MEMORY_MAX_ITEMS = 500;
+    const MEMORY_MAX_LEN = 1000;
+
     function normalizeMemories(raw) {
         if (!Array.isArray(raw)) return [];
         const out = [];
         const seen = new Set();
         for (const item of raw) {
-            const text = typeof item === 'string' ? item.trim() : String(item?.text || '').trim();
+            const text = (typeof item === 'string' ? item.trim() : String(item?.text || '').trim()).slice(0, MEMORY_MAX_LEN);
             if (!text) continue;
             const key = text.toLowerCase();
             if (seen.has(key)) continue;
             seen.add(key);
+            const createdAt = Number(item?.createdAt) || Date.now();
             out.push({
-                id: String(item?.id || ('mem_' + (out.length + 1) + '_' + Date.now())),
-                text: text.slice(0, 240),
-                createdAt: Number(item?.createdAt) || Date.now()
+                id: String(item?.id || ('mem_' + (out.length + 1) + '_' + createdAt)),
+                text,
+                createdAt,
+                updatedAt: Number(item?.updatedAt) || createdAt
             });
-            if (out.length >= 20) break;
         }
-        return out;
+        return out.length > MEMORY_MAX_ITEMS ? out.slice(-MEMORY_MAX_ITEMS) : out;
     }
 
-    function formatMemoryBlock(memories = []) {
-        const list = normalizeMemories(memories).slice(-12);
+    function extractMemoryKey(text) {
+        const m = String(text || '').trim().match(/^([^:\n—\-]{2,48})\s*(?::|—|\s-\s)\s*\S/);
+        return m ? m[1].replace(/\s+/g, ' ').trim().toLowerCase() : '';
+    }
+
+    function upsertMemory(memories, text, { id } = {}) {
+        const list = normalizeMemories(memories).slice();
+        const clean = String(text || '').trim().slice(0, MEMORY_MAX_LEN);
+        if (!clean) return { list, replaced: false, previousText: '', item: null };
+        const now = Date.now();
+
+        if (id) {
+            const idx = list.findIndex(m => m.id === id);
+            if (idx !== -1) {
+                const previousText = list[idx].text;
+                const updated = { ...list[idx], text: clean, updatedAt: now };
+                list[idx] = updated;
+                return { list, replaced: true, previousText, item: updated };
+            }
+        }
+
+        const lower = clean.toLowerCase();
+        const exactIdx = list.findIndex(m => m.text.toLowerCase() === lower);
+        if (exactIdx !== -1) {
+            const previousText = list[exactIdx].text;
+            const updated = { ...list[exactIdx], text: clean, updatedAt: now };
+            list[exactIdx] = updated;
+            return { list, replaced: true, previousText, item: updated };
+        }
+
+        const memKey = extractMemoryKey(clean);
+        if (memKey) {
+            const keyIdx = list.findIndex(m => extractMemoryKey(m.text) === memKey);
+            if (keyIdx !== -1) {
+                const previousText = list[keyIdx].text;
+                const updated = { ...list[keyIdx], text: clean, updatedAt: now };
+                list[keyIdx] = updated;
+                return { list, replaced: true, previousText, item: updated };
+            }
+        }
+
+        const item = {
+            id: 'mem_' + now + '_' + (list.length + 1),
+            text: clean,
+            createdAt: now,
+            updatedAt: now
+        };
+        list.push(item);
+        const bounded = list.length > MEMORY_MAX_ITEMS ? list.slice(-MEMORY_MAX_ITEMS) : list;
+        return { list: bounded, replaced: false, previousText: '', item };
+    }
+
+    function searchMemories(memories = [], query = '') {
+        const list = normalizeMemories(memories);
+        const q = String(query || '').toLowerCase().trim();
+        if (!q) return list;
+        const tokens = q.split(/\s+/).filter(t => t.length >= 2);
+        return list.filter(m => {
+            const ml = m.text.toLowerCase();
+            if (ml.includes(q)) return true;
+            if (tokens.length > 0) {
+                return tokens.some(t => ml.includes(t) || (t.length >= 5 && ml.includes(t.slice(0, -1))));
+            }
+            return false;
+        });
+    }
+
+    function formatMemoryBlock(memories = [], { query = '', studentName = '' } = {}) {
+        const list = normalizeMemories(memories);
         if (list.length === 0) return '';
-        return 'ПАМЯТЬ ПРЕПОДАВАТЕЛЯ (учитывай эти правила и заметки всегда):\n' + list.map(m => `- ${m.text}`).join('\n');
+        const byRecency = list.slice().sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
+        const filterStr = `${studentName || ''} ${query || ''}`.trim();
+        let ordered = byRecency;
+        if (filterStr) {
+            const matched = searchMemories(byRecency, filterStr);
+            const matchedIds = new Set(matched.map(m => m.id));
+            const rest = byRecency.filter(m => !matchedIds.has(m.id));
+            ordered = matched.concat(rest);
+        }
+        const selected = [];
+        let charBudget = 2600;
+        for (const m of ordered) {
+            if (selected.length >= 25) break;
+            const line = `- ${m.text}`;
+            if (selected.length > 0 && charBudget - line.length < 0) break;
+            selected.push(line);
+            charBudget -= line.length + 1;
+        }
+        return 'ПАМЯТЬ ПРЕПОДАВАТЕЛЯ (учитывай эти правила и заметки всегда):\n' + selected.join('\n');
     }
 
     function parseMemoryCommand(text) {
         const raw = String(text || '').trim();
         if (!raw) return null;
-        if (/^(?:что ты помнишь|покажи память|моя память|список памяти|открой память)\s*\??$/i.test(raw)) {
+        if (/^(?:что ты помнишь|покажи память|моя память|список памяти|открой память|напомни[,\s]+что ты помнишь|какие правила ты помнишь)\s*\??$/i.test(raw)) {
             return { action: 'list' };
         }
-        const addMatch = raw.match(/^(?:запомни|сохрани в память|добавь в память)\s*[:,.\-]?\s*(?:что\s+)?(.+)$/i);
-        if (addMatch && addMatch[1].trim().length >= 2) {
-            return { action: 'add', text: addMatch[1].trim().slice(0, 240) };
+        const recallMatch = raw.match(/^(?:что ты помнишь|напомни|покажи из памяти)\s+(?:про|о|об|по)\s+(.+?)[\s?]*$/i);
+        if (recallMatch && recallMatch[1].trim().length >= 2) {
+            return { action: 'recall', query: recallMatch[1].trim() };
         }
-        const removeMatch = raw.match(/^(?:забудь|удали из памяти|убери из памяти)\s*[:,.\-]?\s*(.+)$/i);
+        if (/^(?:очисти|сотри|удали всю|сбрось)\s+память\s*$/i.test(raw)) {
+            return { action: 'clear' };
+        }
+        const addMatch = raw.match(/^(?:запомни|сохрани в память|добавь в память|обнови в памяти|перезапиши в памяти|перезапиши|измени в памяти|имей в виду|учти|на будущее)\s*[:,.\-]?\s*(?:что\s+)?(.+)$/i);
+        if (addMatch && addMatch[1].trim().length >= 2) {
+            return { action: 'add', text: addMatch[1].trim().slice(0, MEMORY_MAX_LEN) };
+        }
+        const alwaysMatch = raw.match(/^(всегда\s+(?:пиши|отвечай|используй|добавляй|оформляй|указывай)\s+.+)$/i);
+        if (alwaysMatch && alwaysMatch[1].trim().length >= 8) {
+            return { action: 'add', text: alwaysMatch[1].trim().slice(0, MEMORY_MAX_LEN) };
+        }
+        const removeMatch = raw.match(/^(?:забудь|удали из памяти|убери из памяти|не помни)\s*[:,.\-]?\s*(?:что\s+)?(.+)$/i);
         if (removeMatch && removeMatch[1].trim().length >= 2) {
             return { action: 'remove', query: removeMatch[1].trim() };
         }
@@ -288,16 +388,24 @@
             { role: 'user', content: 'ФАКТЫ:\nГруппа: 2 студ., ср. 3,75.\nРиск: Петров (2,50, н:4).\nЛидер: Иванов (4,80).\nЗАДАЧА: краткая сводка.' },
             { role: 'assistant', content: '### Сводка\n- Средний балл: **3,75**.\n- Риск: **Петров** (**2,50**, н: **4**).\n- Лидер: **Иванов** (**4,80**).' },
             { role: 'user', content: 'ФАКТЫ:\nПетров: н:0, б:3. Сидоров: н:4, б:0.\nВОПРОС: Кто прогуливает?' },
-            { role: 'assistant', content: '- **Сидоров**: **4** прогула («н»).\n- У **Петрова** только болезнь («б»: 3), прогулов нет.' }
+            { role: 'assistant', content: '- **Сидоров**: **4** прогула («н»).\n- У **Петрова** только болезнь («б»: 3), прогулов нет.' },
+            { role: 'user', content: 'ФАКТЫ:\nСмирнов: ср. 2,80 (оценок: 3), н: 2.\nЗАДАЧА: короткое сообщение родителям без канцелярита.' },
+            { role: 'assistant', content: 'Здравствуйте! Информирую о текущей успеваемости: у студента **Смирнов** средний балл **2,80** (3 оценки) и **2** пропуска без уважительной причины. Прошу обратить внимание и поддержать подготовку к ближайшим занятиям.' },
+            { role: 'user', content: 'ПАМЯТЬ ПРЕПОДАВАТЕЛЯ:\n- В конце писем подписывайся: С уважением, куратор.\nФАКТЫ:\nИванов: ср. 4,60.\nЗАДАЧА: похвали студента в 1 строку.' },
+            { role: 'assistant', content: '**Иванов** показывает отличный результат — средний балл **4,60**.\n\nС уважением, куратор.' }
         ];
     }
 
     function cleanNanoResponse(text) {
         let s = String(text || '').replace(/\r\n/g, '\n').trim();
         if (!s) return '';
+        // Снимаем внешнюю обёртку тройных кавычек, если Nano обернул Markdown-ответ в code fence
+        const fenceMatch = s.match(/^```(?:markdown|md|txt)?\s*\n([\s\S]*?)\n```$/i);
+        if (fenceMatch) s = fenceMatch[1].trim();
         // Убираем шаблонные вводные фразы и случайные англ. преамбулы (строго до первого знака препинания)
         s = s.replace(/^(?:(?:sure|here\s+is|certainly|of\s+course)[^.:\n!?]{0,45}[.:!\n]+\s*)+/i, '');
         s = s.replace(/^(?:(?:конечно|разумеется|хорошо|вот\s+(?:ваш\s+)?(?:ответ|сводка|анализ|текст|шаблон))[^.:\n!?]{0,45}[.:!\n]+\s*)+/i, '');
+        s = s.replace(/^(?:Как\s+(?:языковая\s+модель|ИИ|нейросеть)|Я\s*[—\-]\s*(?:ИИ|искусственный\s+интеллект))[^.\n!?]*[.\n!?]+\s*/i, '');
         // Расцепляем слипшиеся заголовки и списки
         s = s.replace(/([^\n])(###\s+)/g, '$1\n\n$2');
         s = s.replace(/([.:!?])\s*(-\s+\*\*)/g, '$1\n$2');
@@ -530,7 +638,109 @@
                 ].join('\n')
             };
         }
+        if (/(кого\s+(?:спросить|вызвать)|у\s+кого\s+мало\s+оценок)/i.test(ql) && students.length > 0) {
+            return { matched: true, answer: buildAskPriorityReport(data) };
+        }
         return null;
+    }
+
+    function buildAskPriorityReport(data) {
+        const students = Array.isArray(data?.students) ? data.students : [];
+        if (students.length === 0) {
+            return '### Кого спросить\nОткройте вкладку журнала МЭШ, чтобы подобрать студентов по количеству оценок.';
+        }
+        const withCounts = students.map(s => ({
+            name: s.name,
+            count: Array.isArray(s.marks) ? s.marks.length : 0,
+            avg: parseAvg(s),
+            absences: Number(s.absences || 0)
+        }));
+        const lowCount = withCounts
+            .filter(s => s.count < 4)
+            .sort((a, b) => a.count - b.count || (a.avg ?? -1) - (b.avg ?? -1));
+        if (lowCount.length > 0) {
+            const rows = lowCount.slice(0, 12).map((s, i) => {
+                const avgStr = s.avg !== null ? s.avg.toFixed(2).replace('.', ',') : '—';
+                return `| ${i + 1} | ${s.name} | **${s.count}** | ${avgStr} | ${s.absences} |`;
+            });
+            return `### Кого спросить (меньше 4 оценок: ${lowCount.length})\n| # | Студент | Оценок | Ср. балл | «н» |\n| --- | --- | --- | --- | --- |\n${rows.join('\n')}`;
+        }
+        const lowestAvg = withCounts
+            .slice()
+            .sort((a, b) => (a.avg ?? 99) - (b.avg ?? 99) || a.count - b.count)
+            .slice(0, 5);
+        const rows = lowestAvg.map((s, i) => {
+            const avgStr = s.avg !== null ? s.avg.toFixed(2).replace('.', ',') : '—';
+            return `| ${i + 1} | ${s.name} | ${s.count} | **${avgStr}** | ${s.absences} |`;
+        });
+        return `### Кого спросить\nУ всех студентов от 4 оценок. Самые низкие средние баллы:\n| # | Студент | Оценок | Ср. балл | «н» |\n| --- | --- | --- | --- | --- |\n${rows.join('\n')}`;
+    }
+
+    function buildBorderlineReport(data) {
+        const students = Array.isArray(data?.students) ? data.students : [];
+        if (students.length === 0) {
+            return '### На грани\nОткройте вкладку журнала МЭШ, чтобы увидеть пограничные баллы.';
+        }
+        const items = [];
+        for (const s of students) {
+            const avg = parseAvg(s);
+            if (avg === null) continue;
+            let target = null;
+            if (avg >= 2.70 && avg < 3.00) target = 3.0;
+            else if (avg >= 3.30 && avg < 3.50) target = 3.5;
+            else if (avg >= 4.30 && avg < 4.50) target = 4.5;
+            if (!target) continue;
+            const count = Array.isArray(s.marks) ? s.marks.length : 0;
+            const fives = neededFivesFor(avg, count, target);
+            const targetMark = target === 3.0 ? '3' : (target === 3.5 ? '4' : '5');
+            items.push({ name: s.name, avg, count, targetMark, fives });
+        }
+        items.sort((a, b) => a.fives - b.fives || b.avg - a.avg);
+        if (items.length === 0) {
+            return '### На грани\nПограничных студентов (2,70–2,99 / 3,30–3,49 / 4,30–4,49) в журнале нет.';
+        }
+        const rows = items.map(it =>
+            `| ${it.name} | **${it.avg.toFixed(2).replace('.', ',')}** | На «${it.targetMark}» | **${it.fives}**×«5» |`
+        );
+        return `### Студенты на грани (${items.length})\n| Студент | Ср. балл | Цель | Сколько «5» нужно |\n| --- | --- | --- | --- |\n${rows.join('\n')}`;
+    }
+
+    function buildAbsencesReport(data) {
+        const students = Array.isArray(data?.students) ? data.students : [];
+        if (students.length === 0) {
+            return '### Прогулы («н»)\nОткройте вкладку журнала МЭШ, чтобы проанализировать посещаемость.';
+        }
+        const unexcused = students
+            .filter(s => Number(s.absences || 0) > 0)
+            .sort((a, b) => Number(b.absences || 0) - Number(a.absences || 0));
+        const sickOnly = students.filter(s => Number(s.absences || 0) === 0 && Number(s.excused || 0) > 0);
+        if (unexcused.length === 0) {
+            const note = sickOnly.length > 0 ? `\n\nБолеют («б», не прогул): ${sickOnly.map(s => `${s.name} (${s.excused})`).join(', ')}.` : '';
+            return `### Прогулы («н»)\nПропусков без уважительной причины («н») не зафиксировано.${note}`;
+        }
+        const rows = unexcused.slice(0, 15).map((s, i) =>
+            `| ${i + 1} | ${s.name} | **${s.absences}** | ${s.excused || 0} |`
+        );
+        const sickNote = sickOnly.length > 0
+            ? `\n\nТолько по болезни («б», не прогул): ${sickOnly.length} студ.`
+            : '';
+        return `### Прогулы без уважительной причины («н»)\n| # | Студент | Прогулы «н» | Болезнь «б» |\n| --- | --- | --- | --- |\n${rows.join('\n')}${sickNote}`;
+    }
+
+    function buildTodayScheduleReport(data) {
+        const scheduleDays = Array.isArray(data?.scheduleDays) ? data.scheduleDays : [];
+        if (scheduleDays.length === 0) {
+            return '### Пары сегодня\nОткройте раздел «Расписание» в МЭШ, чтобы увидеть пары на сегодня и замены.';
+        }
+        const today = scheduleDays.find(d => d.isToday) || scheduleDays[0];
+        const head = `### ${today.dateLabel}${today.weekday ? ` (${today.weekday})` : ''}${today.isToday ? ' — сегодня' : ''}`;
+        if (!today.lessons || today.lessons.length === 0) {
+            return `${head}\n- Занятий нет.`;
+        }
+        const lessonsText = today.lessons.map(l => `- **${l.time}** — ${l.text}`).join('\n');
+        const subs = today.lessons.filter(l => /замен/i.test(l.text));
+        const subsNote = subs.length > 0 ? `\n\nЗамен сегодня: **${subs.length}**.` : '';
+        return `${head}\n${lessonsText}${subsNote}`;
     }
 
     function findMentionedStudents(question, data) {
@@ -560,16 +770,21 @@
         return `- ${student.name}: ср. балл ${avgStr} (оценок: ${marks.length} [${marksStr}]${to4}${to5}), прогулы н: ${student.absences || 0}, болезнь б: ${student.excused || 0}`;
     }
 
-    function buildFreeQuestionPrompt(question, data, { curatorGroups = [] } = {}) {
+    function buildFreeQuestionPrompt(question, data, { curatorGroups = [], memories = [] } = {}) {
         const compact = formatCompactForNano(data, { curatorGroups });
         const mentioned = findMentionedStudents(question, data);
         const focusedBlock = mentioned.length
             ? `\n\nДетально по упомянутым студентам:\n${mentioned.map(formatStudentCard).join('\n')}`
             : '';
+        const memQuery = `${question} ${mentioned.map(m => m.name).join(' ')}`.trim();
+        const matchedMems = memories.length ? searchMemories(memories, memQuery).slice(0, 5) : [];
+        const memNoteBlock = matchedMems.length
+            ? `\n\nЗАМЕТКИ ПРЕПОДАВАТЕЛЯ:\n${matchedMems.map(m => `- ${m.text}`).join('\n')}`
+            : '';
         const noStudentsGuard = (!data?.students || data.students.length === 0)
             ? '\nВАЖНО: на этой странице НЕТ списка студентов и их оценок. Если вопрос касается человека/студента, которого нет в ФАКТАХ, НЕ выдумывай данные и не приписывай ему чужое расписание — честно скажи, что данных по нему на этой странице нет.'
             : '';
-        return `ФАКТЫ:\n${compact}${focusedBlock}\n\nВОПРОС ПРЕПОДАВАТЕЛЯ: ${question}${noStudentsGuard}\nОтветь кратко, без смайликов и строго по фактам выше.`;
+        return `ФАКТЫ:\n${compact}${focusedBlock}${memNoteBlock}\n\nВОПРОС ПРЕПОДАВАТЕЛЯ: ${question}${noStudentsGuard}\nОтветь кратко, без смайликов и строго по фактам выше.`;
     }
 
     function formatContextForPrompt(data) {
@@ -1384,9 +1599,13 @@
         return 'free';
     }
 
-    function buildPresetPrompt(presetId, data, { compact = true, dynamics = null, studentName = '', curatorGroups = [], debtorsRegistry = null } = {}) {
+    function buildPresetPrompt(presetId, data, { compact = true, dynamics = null, studentName = '', curatorGroups = [], debtorsRegistry = null, memories = [] } = {}) {
         const ctx = compact ? formatCompactForNano(data, { curatorGroups }) : formatContextForPrompt(data);
         const dynBlock = dynamics ? `\n${formatDynamicsForNano(dynamics, studentName)}` : '';
+        const matchedMems = (studentName && memories.length) ? searchMemories(memories, studentName).slice(0, 5) : [];
+        const memNoteBlock = matchedMems.length
+            ? `\nЗАМЕТКИ ПРЕПОДАВАТЕЛЯ ПО СТУДЕНТУ:\n${matchedMems.map(m => `- ${m.text}`).join('\n')}`
+            : '';
         switch (presetId) {
             case 'risks':
                 return `ФАКТЫ:\n${ctx}${dynBlock}\n\nЗАДАЧА: составь чёткий план по рискам аттестации строго по шаблону:\n1. Срочно добрать оценки (список из «Зона риска» + причина).\n2. Кого вытянуть на балл выше (список из «Пограничные» + сколько «5» нужно).\n3. Прогулы (только из «Много пропусков н», не путать с болезнью «б»).`;
@@ -1413,20 +1632,20 @@
                     ? data.students.find(s => s.name === studentName)
                     : null;
                 const card = target ? `\nКАРТОЧКА СТУДЕНТА:\n${formatStudentCard(target)}` : '';
-                return `ФАКТЫ:\n${ctx}${card}\n\nЗАДАЧА: напиши короткий (1–2 предложения) конструктивный комментарий к оценке в МЭШ${target ? ` для студента ${target.name}` : ''}. Тон: доброжелательный и деловой, с конкретной рекомендацией, без канцелярита и смайликов.`;
+                return `ФАКТЫ:\n${ctx}${card}${memNoteBlock}\n\nЗАДАЧА: напиши короткий (1–2 предложения) конструктивный комментарий к оценке в МЭШ${target ? ` для студента ${target.name}` : ''}. Тон: доброжелательный и деловой, с конкретной рекомендацией, без канцелярита и смайликов.`;
             }
             case 'curator':
                 return `ФАКТЫ:\n${ctx}${dynBlock}\n\nЗАДАЧА: напиши готовое короткое сообщение куратору группы (до 10 строк), которое можно сразу скопировать в чат:\n- Краткое приветствие и название предмета/группы.\n- Список студентов из зоны риска и с частыми «н» (строго из ФАКТОВ).\n- Конкретная просьба связаться с ними / родителями до аттестации.`;
             case 'parent':
-                return buildParentNoticePrompt(data, studentName, dynamics);
+                return buildParentNoticePrompt(data, studentName, dynamics) + memNoteBlock;
             case 'dynamics':
-                return buildDynamicsPrompt(data, dynamics, studentName);
+                return buildDynamicsPrompt(data, dynamics, studentName) + memNoteBlock;
             case 'characteristic':
-                return buildCharacteristicPrompt(data, studentName, { dynamics, curatorGroups });
+                return buildCharacteristicPrompt(data, studentName, { dynamics, curatorGroups }) + memNoteBlock;
             case 'memo':
-                return buildMemoPrompt(data, { studentName, dynamics, debtorsRegistry, curatorGroups });
+                return buildMemoPrompt(data, { studentName, dynamics, debtorsRegistry, curatorGroups }) + memNoteBlock;
             default:
-                return `ФАКТЫ:\n${ctx}${dynBlock}`;
+                return `ФАКТЫ:\n${ctx}${dynBlock}${memNoteBlock}`;
         }
     }
 
@@ -2454,12 +2673,18 @@
         formatCuratorLine,
         formatCompactForNano,
         normalizeMemories,
+        upsertMemory,
+        searchMemories,
         formatMemoryBlock,
         parseMemoryCommand,
         buildSystemPrompt,
         buildNanoInitialPrompts,
         cleanNanoResponse,
         tryAnswerDeterministicQuery,
+        buildAskPriorityReport,
+        buildBorderlineReport,
+        buildAbsencesReport,
+        buildTodayScheduleReport,
         resolveFollowUpQuery,
         findMentionedStudents,
         formatStudentCard,

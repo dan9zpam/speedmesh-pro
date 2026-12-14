@@ -94,7 +94,25 @@
         }
 
         if ((url.includes('/api/profeducation/core/teacher/v1/') || url.includes('marks') || url.includes('grade_system')) && !url.includes('journal')) {
-            if (args[1]?.method !== 'POST' && args[1]?.method !== 'DELETE') {
+            const method = String(args[1]?.method || 'GET').toUpperCase();
+            if (method === 'POST' && url.includes('marks') && response.ok) {
+                try {
+                    const clone = response.clone();
+                    clone.json().then(data => {
+                        const items = Array.isArray(data) ? data : (data?.items || data?.marks || data?.payload || (data?.id ? [data] : []));
+                        if (!items.length) return;
+                        const map = JSON.parse(window.sessionStorage.getItem('MESH_MARKS_MAP') || '{}');
+                        let updated = false;
+                        items.forEach(m => {
+                            if (m && m.id && m.student_profile_id && m.schedule_lesson_id) {
+                                map[`${m.student_profile_id}_${m.schedule_lesson_id}`] = m.id;
+                                updated = true;
+                            }
+                        });
+                        if (updated) window.sessionStorage.setItem('MESH_MARKS_MAP', JSON.stringify(map));
+                    }).catch(() => {});
+                } catch(e) {}
+            } else if (method !== 'POST' && method !== 'DELETE') {
                 try {
                     const clone = response.clone();
                     clone.json().then(data => {

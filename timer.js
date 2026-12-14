@@ -95,6 +95,36 @@
             breakDot: '#f87171', breakBar: 'rgba(248, 113, 113, 0.25)', lessonDot: '#34d399', lessonBar: 'rgba(52, 211, 153, 0.22)',
             warnDot: '#ef4444', warnBar: 'rgba(239, 68, 68, 0.35)', specDot: '#fbbf24', specBar: 'rgba(251, 191, 36, 0.25)',
             idleDot: '#966b72', idleBar: 'rgba(150, 107, 114, 0.22)', noteBg: 'rgba(29, 16, 20, 0.92)', noteBorder: '1px solid #ef4444', noteText: '#f5e8ea'
+        },
+        emerald: {
+            bg: 'rgba(13, 21, 17, 0.92)', border: '1px solid #1f3d2e', text: '#e8f5ee', infoText: '#8fb8a1',
+            breakDot: '#4ade80', breakBar: 'rgba(74, 222, 128, 0.24)', lessonDot: '#22c55e', lessonBar: 'rgba(34, 197, 94, 0.22)',
+            warnDot: '#f87171', warnBar: 'rgba(248, 113, 113, 0.32)', specDot: '#fbbf24', specBar: 'rgba(251, 191, 36, 0.25)',
+            idleDot: '#6f9681', idleBar: 'rgba(111, 150, 129, 0.22)', noteBg: 'rgba(20, 33, 26, 0.92)', noteBorder: '1px solid #22c55e', noteText: '#e8f5ee'
+        },
+        violet: {
+            bg: 'rgba(18, 13, 26, 0.92)', border: '1px solid #382557', text: '#f2ecfa', infoText: '#b39ed6',
+            breakDot: '#c084fc', breakBar: 'rgba(192, 132, 252, 0.24)', lessonDot: '#34d399', lessonBar: 'rgba(52, 211, 153, 0.22)',
+            warnDot: '#f87171', warnBar: 'rgba(248, 113, 113, 0.32)', specDot: '#fbbf24', specBar: 'rgba(251, 191, 36, 0.25)',
+            idleDot: '#8b76b0', idleBar: 'rgba(139, 118, 176, 0.22)', noteBg: 'rgba(27, 20, 40, 0.92)', noteBorder: '1px solid #a855f7', noteText: '#f2ecfa'
+        },
+        'light-violet': {
+            bg: 'rgba(255, 255, 255, 0.94)', border: '1px solid #d8cceb', text: '#1b132b', infoText: '#5b4b75',
+            breakDot: '#7c3aed', breakBar: 'rgba(124, 58, 237, 0.16)', lessonDot: '#047857', lessonBar: 'rgba(4, 120, 87, 0.16)',
+            warnDot: '#dc2626', warnBar: 'rgba(220, 38, 38, 0.2)', specDot: '#d97706', specBar: 'rgba(217, 119, 6, 0.18)',
+            idleDot: '#6b5a88', idleBar: 'rgba(107, 90, 136, 0.14)', noteBg: 'rgba(243, 237, 255, 0.94)', noteBorder: '1px solid #7c3aed', noteText: '#1b132b'
+        },
+        'mono-violet': {
+            bg: 'rgba(10, 10, 14, 0.94)', border: '1px solid #6d28d9', text: '#f8f7fc', infoText: '#b7a7d6',
+            breakDot: '#c084fc', breakBar: 'rgba(192, 132, 252, 0.24)', lessonDot: '#34d399', lessonBar: 'rgba(52, 211, 153, 0.22)',
+            warnDot: '#f87171', warnBar: 'rgba(248, 113, 113, 0.3)', specDot: '#fbbf24', specBar: 'rgba(251, 191, 36, 0.24)',
+            idleDot: '#7d7394', idleBar: 'rgba(125, 115, 148, 0.2)', noteBg: 'rgba(255, 255, 255, 0.95)', noteBorder: '1px solid #6d28d9', noteText: '#111116'
+        },
+        'light-emerald': {
+            bg: 'rgba(255, 255, 255, 0.94)', border: '1px solid #c7dfd0', text: '#0f2419', infoText: '#3d634f',
+            breakDot: '#15803d', breakBar: 'rgba(21, 128, 61, 0.16)', lessonDot: '#16a34a', lessonBar: 'rgba(22, 163, 74, 0.16)',
+            warnDot: '#dc2626', warnBar: 'rgba(220, 38, 38, 0.2)', specDot: '#d97706', specBar: 'rgba(217, 119, 6, 0.18)',
+            idleDot: '#4f7862', idleBar: 'rgba(79, 120, 98, 0.14)', noteBg: 'rgba(233, 247, 238, 0.94)', noteBorder: '1px solid #15803d', noteText: '#0f2419'
         }
     };
 
@@ -189,7 +219,7 @@
         if (!dock) {
             dock = document.createElement('div');
             dock.id = 'mesh-bottom-dock';
-            dock.style.cssText = 'position:fixed; bottom:6px; left:50%; transform:translateX(-50%); z-index:9999999; display:flex; align-items:flex-end; justify-content:center; gap:8px; pointer-events:none;';
+            dock.style.cssText = 'position:fixed; bottom:24px; left:50%; transform:translateX(-50%); z-index:9999999; display:flex; align-items:flex-end; justify-content:center; gap:8px; pointer-events:none;';
             document.body.appendChild(dock);
         }
         const card = document.createElement('div');
@@ -216,6 +246,11 @@
                     <select id="mesh-timer-theme-select" style="background:#0f172a; color:white; border:1px solid #334; border-radius:4px; font-size:10px; padding:2px; cursor:pointer;">
                         <option value="default">Неоновый космос</option>
                         <option value="crimson">Чёрно-красная (Crimson)</option>
+                        <option value="emerald">Чёрно-зелёная (Emerald)</option>
+                        <option value="violet">Чёрно-фиолетовая (Violet)</option>
+                        <option value="light-violet">Бело-фиолетовая (Light Violet)</option>
+                        <option value="mono-violet">Чёрно-бело-фиолетовая (Mono Violet)</option>
+                        <option value="light-emerald">Бело-зелёная (Light Emerald)</option>
                         <option value="minimal">Светлый минимализм</option>
                         <option value="hacker">Матрица</option>
 <option value="apple_light">Apple Glass (Светлая)</option>

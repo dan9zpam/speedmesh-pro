@@ -38,6 +38,7 @@
     }
 
     function unpinInRoot(root) {
+        if (root && root.dataset) delete root.dataset.meshStickySig;
         root.querySelectorAll('[data-mesh-sticky="true"]').forEach(el => {
             delete el.dataset.meshSticky;
             el.style.removeProperty('position');
@@ -70,12 +71,18 @@
         });
 
         wrappersToProcess.forEach(gridWrapper => {
-            // Сбрасываем старые sticky-стили перед замером координат
-            unpinInRoot(gridWrapper);
-
             const ths = Array.from(gridWrapper.querySelectorAll('th, [role="columnheader"], .ant-table-thead .ant-table-cell'))
                 .filter(th => (th.colSpan || 1) <= 1);
             if (ths.length === 0) return;
+
+            const sig = ths.length + '|' + (ths[0].textContent || '').trim() + '|' + (ths[ths.length - 1].textContent || '').trim();
+            if (gridWrapper.dataset.meshStickySig === sig && gridWrapper.querySelector('[data-mesh-sticky="true"]')) {
+                return;
+            }
+
+            // Сбрасываем старые sticky-стили перед замером координат
+            unpinInRoot(gridWrapper);
+            gridWrapper.dataset.meshStickySig = sig;
 
             const thData = ths.map(th => ({
                 th,
@@ -172,7 +179,78 @@
         }
     });
 
+    const SCROLL_STYLE_ID = 'mesh-journal-scroll-style';
+
+    function ensureJournalScrollStyle() {
+        if (document.getElementById(SCROLL_STYLE_ID)) return;
+        const style = document.createElement('style');
+        style.id = SCROLL_STYLE_ID;
+        style.textContent = `
+            [data-mesh-journal-scroll="1"] {
+                scrollbar-width: auto !important;
+                scrollbar-color: auto !important;
+                overscroll-behavior-x: contain;
+            }
+            [data-mesh-journal-scroll="1"]::-webkit-scrollbar {
+                height: 12px !important;
+                width: 11px !important;
+            }
+            [data-mesh-journal-scroll="1"]::-webkit-scrollbar-track {
+                background: rgba(148, 163, 184, 0.14) !important;
+            }
+            [data-mesh-journal-scroll="1"]::-webkit-scrollbar-thumb {
+                background: rgba(148, 163, 184, 0.65) !important;
+                border-radius: 6px !important;
+            }
+            [data-mesh-journal-scroll="1"]::-webkit-scrollbar-thumb:hover {
+                background: rgba(148, 163, 184, 0.9) !important;
+            }
+        `;
+        (document.head || document.documentElement).appendChild(style);
+    }
+
+    function isHorizontallyScrollable(el) {
+        if (!el || el === document.documentElement || el === document.body) return false;
+        if (el.scrollWidth <= el.clientWidth + 2) return false;
+        const cs = window.getComputedStyle(el);
+        return cs.overflowX === 'auto' || cs.overflowX === 'scroll' || el.matches('.ant-table-body, .ant-table-content, .Dnevnik-grid');
+    }
+
+    function findJournalScrollContainer(startEl) {
+        if (startEl) {
+            let el = startEl.nodeType === 1 ? startEl : startEl.parentElement;
+            while (el && el !== document.documentElement) {
+                if (isHorizontallyScrollable(el)) return el;
+                el = el.parentElement;
+            }
+        }
+        const tables = Array.from(document.querySelectorAll('table, [role="grid"], .Dnevnik-grid'));
+        tables.sort((a, b) => (b.scrollWidth || 0) - (a.scrollWidth || 0));
+        for (const tbl of tables) {
+            let p = tbl.parentElement;
+            while (p && p !== document.documentElement) {
+                if (isHorizontallyScrollable(p)) return p;
+                p = p.parentElement;
+            }
+        }
+        const candidates = document.querySelectorAll('.ant-table-body, .ant-table-content, .Dnevnik-grid');
+        for (const c of candidates) {
+            if (c.scrollWidth > c.clientWidth + 2) return c;
+        }
+        return null;
+    }
+
+    function setupJournalScroll() {
+        if (!window.location.href.includes('/journal')) return;
+        ensureJournalScrollStyle();
+        const container = findJournalScrollContainer();
+        if (container && container.dataset.meshJournalScroll !== '1') {
+            container.dataset.meshJournalScroll = '1';
+        }
+    }
+
     function initSticky() {
+        setupJournalScroll();
         chrome.storage.sync.get(['stickyMode'], (data) => {
             if (data.stickyMode !== false) {
                 pinAverageColumns();
@@ -181,6 +259,21 @@
             }
         });
     }
+
+    document.addEventListener('wheel', (e) => {
+        if (!window.location.href.includes('/journal')) return;
+        if (!e.shiftKey || Math.abs(e.deltaX) > 0 || !e.deltaY) return;
+        const container = findJournalScrollContainer(e.target);
+        if (!container) return;
+        const maxScroll = container.scrollWidth - container.clientWidth;
+        if (maxScroll <= 0) return;
+        const prev = container.scrollLeft;
+        const next = Math.max(0, Math.min(maxScroll, prev + e.deltaY));
+        if (next !== prev) {
+            container.scrollLeft = next;
+            e.preventDefault();
+        }
+    }, { passive: false });
 
     document.addEventListener('SpeedmeshDOMReady', initSticky);
     setTimeout(initSticky, 2000);

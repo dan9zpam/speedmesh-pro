@@ -380,12 +380,15 @@
             panel.appendChild(fetchBtn);
         }
 
-        document.body.appendChild(panel);
-        
-        if (window.makeMeshDraggable) {
-            setTimeout(() => {
-                if (window.makeMeshDraggable) window.makeMeshDraggable(panel, "📚");
-            }, 1000);
+        if (window.MeshTasks?.attachPanel) {
+            window.MeshTasks.attachPanel(panel);
+        } else {
+            document.body.appendChild(panel);
+            if (window.makeMeshDraggable) {
+                setTimeout(() => {
+                    if (window.makeMeshDraggable) window.makeMeshDraggable(panel, "📚");
+                }, 1000);
+            }
         }
 
     }, 1500);

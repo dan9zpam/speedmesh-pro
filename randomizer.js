@@ -62,10 +62,10 @@
         btn.id = 'mesh-randomizer-btn';
         
         btn.style.cssText = `
-            position: fixed; bottom: 10px; left: 16px;
+            position: fixed; bottom: 24px; left: 16px;
             background: var(--mesh-tc-glass-bg, rgba(255, 255, 255, 0.74));
-            backdrop-filter: blur(22px) saturate(185%);
-            -webkit-backdrop-filter: blur(22px) saturate(185%);
+            backdrop-filter: blur(12px) saturate(160%);
+            -webkit-backdrop-filter: blur(12px) saturate(160%);
             color: var(--mesh-tc-text, #0f172a);
             border: 1px solid var(--mesh-tc-glass-border, rgba(15, 23, 42, 0.14));
             border-radius: 999px;

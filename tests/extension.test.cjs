@@ -150,7 +150,7 @@ test('timer starts in bottom-center dock despite old saved position and settings
     const tc = s.w.document.getElementById('mesh-task-center');
     assert.equal(dock.style.left, '50%');
     assert.equal(dock.style.transform, 'translateX(-50%)');
-    assert.equal(dock.style.bottom, '6px');
+    assert.equal(dock.style.bottom, '24px');
     assert.equal(dock.style.display, 'flex');
     assert.equal(card.parentElement, dock);
     assert.equal(tc.parentElement, dock);
@@ -264,6 +264,339 @@ test('task center keeps active tasks during clear, handles stop once and preserv
     s.w.document.getElementById('mesh-task-close').click();
     assert.equal(s.w.document.getElementById('mesh-task-launcher').getAttribute('aria-expanded'), 'false');
     s.w.document.getElementById('mesh-task-clear').click(); assert(!row.isConnected);
+});
+
+test('task launcher badge shows count of available actions in current section and hides when none', t => {
+    const s = setup(t, 'https://school.mos.ru/spo/teacher/journal/1');
+    s.load('task_center.js');
+    const doc = s.w.document;
+    const badge = doc.getElementById('mesh-task-badge');
+    assert.ok(badge);
+    assert.equal(badge.hidden, true);
+    assert.equal(badge.textContent, '');
+
+    const p1 = doc.createElement('div');
+    p1.id = 'panel-1';
+    s.w.MeshTasks.attachPanel(p1);
+    assert.equal(badge.hidden, false);
+    assert.equal(badge.textContent, '+');
+
+    const p2 = doc.createElement('button');
+    s.w.MeshTasks.registerControl('c2', p2);
+    assert.equal(badge.hidden, false);
+    assert.equal(badge.textContent, '+');
+
+    p1.style.display = 'none';
+    s.w.MeshTasks.attachPanel(p1);
+    assert.equal(badge.textContent, '+');
+
+    s.w.MeshTasks.unregisterControl('c2');
+    assert.equal(badge.hidden, true);
+    assert.equal(badge.textContent, '');
+});
+
+test('mentor journals panel docks inside task center controls instead of floating', t => {
+    const s = setup(t, 'https://school.mos.ru/spo/teacher/mentor/journals');
+    s.w.sessionStorage.setItem('MESH_AUTH_HEADERS', JSON.stringify({ Authorization: 'Bearer tok', 'Profile-Id': '1' }));
+    s.load('task_center.js');
+    s.load('mentor_journals.js');
+    s.tick(1500);
+    const panel = s.w.document.getElementById('speedmesh-mentor-panel');
+    const controls = s.w.document.getElementById('mesh-task-controls');
+    const badge = s.w.document.getElementById('mesh-task-badge');
+    assert.ok(panel);
+    assert.equal(panel.parentElement, controls);
+    assert.equal(badge.hidden, false);
+    assert.equal(badge.textContent, '+');
+});
+
+test('blank-screen watchdog reloads once on empty /spo/ page and shows recovery banner within cooldown', t => {
+    const s = setup(t, 'https://school.mos.ru/spo/teacher/account/schedule');
+    s.w.document.body.innerHTML = '<div id="root"></div>';
+    let reloads = 0;
+    s.w.meshTestReload = () => { reloads++; };
+    s.load('task_center.js');
+    s.load('content.js');
+
+    // First blank check triggers one auto-reload
+    s.w.meshTestBlankRecovery();
+    assert.equal(reloads, 1);
+    assert.equal(s.w.document.getElementById('mesh-blank-recovery'), null);
+
+    // Second check within 60s cooldown does NOT loop reload — shows recovery banner instead
+    s.w.meshTestBlankRecovery();
+    assert.equal(reloads, 1);
+    assert.ok(s.w.document.getElementById('mesh-blank-recovery'));
+});
+
+test('right-click deletes existing grade with dismissible confirmation and removes unsent fast grade immediately', async t => {
+    const s = setup(t, 'https://school.mos.ru/spo/teacher/study-process/journal/my/100');
+    const localStore = {};
+    s.w.chrome.storage.local = {
+        get: (keys, cb) => {
+            const out = {};
+            (Array.isArray(keys) ? keys : [keys]).forEach(k => { if (k in localStore) out[k] = localStore[k]; });
+            if (cb) cb(out);
+        },
+        set: (obj) => Object.assign(localStore, obj)
+    };
+    const deleteCalls = [];
+    s.w.fetch = async (url, opts = {}) => {
+        if (opts.method === 'DELETE') {
+            deleteCalls.push({ url, headers: opts.headers || {}, credentials: opts.credentials });
+            return { ok: true, json: async () => ({}) };
+        }
+        return { ok: false, status: 404, json: async () => ({}) };
+    };
+    s.w.document.body.innerHTML = `
+        <table><tbody>
+            <tr>
+                <td><span>Иванов Иван</span></td>
+                <td id="td-empty"><div data-test-id="markCell-10_20_0"></div></td>
+                <td id="td-grade1"><div data-test-id="markCell-10_21_0"><span>5</span></div></td>
+                <td id="td-grade2"><div data-test-id="markCell-10_22_0"><span>4</span></div></td>
+                <td id="td-extra">
+                    <div data-test-id="markCell-10_24_0"><span>5</span></div>
+                    <div class="mesh-phantom-grade mesh-phantom-dormant" data-active="true" data-grade="4">4</div>
+                </td>
+                <td id="td-fast">
+                    <div data-test-id="markCell-10_23_0"></div>
+                    <div class="mesh-phantom-grade" data-active="true" data-grade="5">5</div>
+                </td>
+                <td id="td-weighted"><div data-test-id="markCell-10_25_0" data-disabled-by="NOT_DISABLED"><span>4</span><span>2</span></div></td>
+                <td id="td-locked"><div data-test-id="markCell-10_26_0" data-disabled-by="IS_MARK_CHANGE_ALLOWED"><span>3</span></div></td>
+            </tr>
+        </tbody></table>`;
+    s.w.sessionStorage.setItem('MESH_AUTH_HEADERS', JSON.stringify({
+        'X-Mes-RoleId': '30',
+        'x-mes-hostid': '1',
+        'aid': '14',
+        'Authorization': 'Bearer tok',
+        'Profile-Id': '3551141'
+    }));
+    s.w.sessionStorage.setItem('MESH_MARKS_MAP', JSON.stringify({ '10_21': 501, '10_22': 502, '10_24': 504, '10_25': 505, '10_26': 506 }));
+    s.load('task_center.js');
+    s.load('content.js');
+
+    const ctxEv = () => new s.w.MouseEvent('contextmenu', { button: 2, bubbles: true, cancelable: true });
+
+    // 1. Empty cell -> right-click does nothing
+    const emptyNotCancelled = s.w.document.getElementById('td-empty').firstElementChild.dispatchEvent(ctxEv());
+    await s.flush(2);
+    assert.equal(emptyNotCancelled, true);
+    assert.equal(s.w.document.getElementById('mesh-delete-confirm-modal'), null);
+    assert.equal(deleteCalls.length, 0);
+
+    // 2. Unsent fast-grade -> right-click removes it immediately without confirmation or DELETE
+    const ph = s.w.document.querySelector('#td-fast .mesh-phantom-grade');
+    const fastNotCancelled = ph.dispatchEvent(ctxEv());
+    assert.equal(fastNotCancelled, false);
+    assert.equal(ph.dataset.active, 'false');
+    assert.equal(s.w.document.getElementById('mesh-delete-confirm-modal'), null);
+    assert.equal(deleteCalls.length, 0);
+
+    // 3. Existing grade -> opens confirmation modal; Cancel aborts DELETE
+    s.w.document.querySelector('#td-grade1 span').dispatchEvent(ctxEv());
+    await s.flush(2);
+    let modal = s.w.document.getElementById('mesh-delete-confirm-modal');
+    assert.ok(modal);
+    s.w.document.getElementById('mesh-del-confirm-cancel').click();
+    await s.flush(2);
+    assert.equal(s.w.document.getElementById('mesh-delete-confirm-modal'), null);
+    assert.equal(deleteCalls.length, 0);
+
+    // 4. Confirm with "Больше не спрашивать" checked -> deletes and persists skip setting
+    s.w.document.querySelector('#td-grade1 span').dispatchEvent(ctxEv());
+    await s.flush(2);
+    s.w.document.getElementById('mesh-del-skip-confirm').checked = true;
+    s.w.document.getElementById('mesh-del-confirm-ok').click();
+    await s.flush(3);
+    assert.equal(localStore.meshSkipDeleteConfirm, true);
+    assert.equal(deleteCalls.length, 1);
+    assert.match(deleteCalls[0].url, /\/marks\/501$/);
+    assert.equal(deleteCalls[0].headers['X-Mes-RoleId'], '30');
+    assert.equal(deleteCalls[0].headers['x-mes-hostid'], '1');
+    assert.equal(deleteCalls[0].headers['aid'], '14');
+    assert.equal(deleteCalls[0].credentials, 'include');
+
+    // 5. Subsequent right-click on another graded cell deletes immediately without modal
+    s.w.document.querySelector('#td-grade2 span').dispatchEvent(ctxEv());
+    await s.flush(3);
+    assert.equal(s.w.document.getElementById('mesh-delete-confirm-modal'), null);
+    assert.equal(deleteCalls.length, 2);
+    assert.match(deleteCalls[1].url, /\/marks\/502$/);
+
+    // 6. Occupied cell with extra fast grade: real browser sequence (mousedown button=2 then contextmenu)
+    // 1st right-click removes ONLY unsent extra grade; 2nd right-click deletes existing grade
+    const extraPh = s.w.document.querySelector('#td-extra .mesh-phantom-grade');
+    const downRmb = () => new s.w.MouseEvent('mousedown', { button: 2, bubbles: true, cancelable: true });
+    extraPh.dispatchEvent(downRmb());
+    extraPh.dispatchEvent(ctxEv());
+    await s.flush(2);
+    assert.equal(extraPh.dataset.active, 'false');
+    assert.equal(deleteCalls.length, 2);
+
+    extraPh.dispatchEvent(downRmb());
+    extraPh.dispatchEvent(ctxEv());
+    await s.flush(3);
+    assert.equal(deleteCalls.length, 3);
+    assert.match(deleteCalls[2].url, /\/marks\/504$/);
+
+    // 7. Weighted cell hides both grade and weight spans after DELETE
+    s.w.document.querySelector('#td-weighted span').dispatchEvent(ctxEv());
+    await s.flush(3);
+    s.tick(700);
+    assert.equal(deleteCalls.length, 4);
+    assert.match(deleteCalls[3].url, /\/marks\/505$/);
+    const weightedSpans = s.w.document.querySelectorAll('#td-weighted [data-test-id] span');
+    assert.equal(weightedSpans[0].style.display, 'none');
+    assert.equal(weightedSpans[1].style.display, 'none');
+
+    // 8. Locked cell does NOT trigger DELETE
+    s.w.document.querySelector('#td-locked span').dispatchEvent(ctxEv());
+    await s.flush(3);
+    assert.equal(deleteCalls.length, 4);
+});
+
+test('compact green sent-grade badge fits inside cell and records grade_add action in history', async t => {
+    const s = setup(t, 'https://school.mos.ru/spo/teacher/study-process/journal/my/100');
+    s.load('task_center.js'); s.load('content.js'); s.tick(50);
+    gradeCells(s.w, 1);
+    s.w.fetch = async () => ({ ok: true, json: async () => ({ id: 777 }) });
+    const pending = s.w.eval('startSmartMatrixAPI(false)');
+    await s.flush(4); s.tick(50); await pending;
+
+    s.w.eval('runCoreLogic()');
+    const styleEl = s.w.document.getElementById('mesh-injected-styles');
+    assert.ok(styleEl.textContent.includes('inset: 2px !important'));
+    const badge = s.w.document.querySelector('.api-success-badge');
+    assert.ok(badge);
+    assert.ok(!badge.textContent.includes('✅'));
+    assert.equal(badge.querySelector('sub')?.textContent, '2');
+
+    const hist = s.w.MeshTasks.getHistory();
+    assert.equal(hist.length, 1);
+    assert.equal(hist[0].type, 'grade_add');
+    assert.equal(hist[0].meta.markId, 777);
+});
+
+test('batch delete mode selects multiple unlocked cells, deletes them with confirmation, and records history', async t => {
+    const s = setup(t, 'https://school.mos.ru/spo/teacher/study-process/journal/my/100');
+    const deleteCalls = [];
+    s.w.fetch = async (url, opts = {}) => {
+        if (opts.method === 'DELETE') {
+            deleteCalls.push({ url, headers: opts.headers || {} });
+            return { ok: true, json: async () => ({}) };
+        }
+        return { ok: false, status: 404, json: async () => ({}) };
+    };
+    s.w.document.body.innerHTML = `
+        <table><tbody>
+            <tr>
+                <td><span>Петров Пётр</span></td>
+                <td id="b-1"><div data-test-id="markCell-20_31_10" data-disabled-by="NOT_DISABLED"><span>5</span></div></td>
+                <td id="b-2"><div data-test-id="markCell-20_32_10" data-disabled-by="NOT_DISABLED"><span>4</span><span>2</span></div></td>
+                <td id="b-lock"><div data-test-id="markCell-20_33_10" data-disabled-by="IS_MARK_CHANGE_ALLOWED"><span>3</span></div></td>
+            </tr>
+        </tbody></table>`;
+    s.w.sessionStorage.setItem('MESH_AUTH_HEADERS', JSON.stringify({
+        'X-Mes-RoleId': '30', 'x-mes-hostid': '1', 'aid': '14', 'Authorization': 'Bearer tok', 'Profile-Id': '3551141'
+    }));
+    s.w.sessionStorage.setItem('MESH_MARKS_MAP', JSON.stringify({ '20_31': 601, '20_32': 602, '20_33': 603 }));
+    s.load('task_center.js');
+    s.load('content.js');
+    s.w.eval('runCoreLogic()');
+
+    s.w.document.getElementById('mesh-batch-del-start').click();
+    const downLmb = () => new s.w.MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true });
+    s.w.document.querySelector('#b-1 span').dispatchEvent(downLmb());
+    s.w.document.querySelector('#b-2 span').dispatchEvent(downLmb());
+    s.w.document.querySelector('#b-lock span').dispatchEvent(downLmb());
+
+    assert.equal(s.w.document.querySelector('#b-1 [data-test-id]').classList.contains('mesh-batch-del-selected'), true);
+    assert.equal(s.w.document.querySelector('#b-2 [data-test-id]').classList.contains('mesh-batch-del-selected'), true);
+    assert.equal(s.w.document.querySelector('#b-lock [data-test-id]').classList.contains('mesh-batch-del-selected'), false);
+    assert.equal(s.w.document.getElementById('mesh-batch-del-count').textContent, '2');
+
+    s.w.document.getElementById('mesh-batch-del-run').click();
+    await s.flush(2);
+    s.w.document.getElementById('mesh-del-confirm-ok').click();
+    await s.flush(4); s.tick(20);
+    await s.flush(4); s.tick(20);
+    await s.flush(4); s.tick(700);
+
+    assert.equal(deleteCalls.length, 2);
+    assert.match(deleteCalls[0].url, /\/marks\/601$/);
+    assert.match(deleteCalls[1].url, /\/marks\/602$/);
+    assert.equal(deleteCalls[0].headers['X-Mes-RoleId'], '30');
+    assert.equal(s.w.document.querySelector('#b-1 span').style.display, 'none');
+    assert.equal(s.w.document.querySelectorAll('#b-2 span')[0].style.display, 'none');
+    assert.equal(s.w.document.querySelectorAll('#b-2 span')[1].style.display, 'none');
+    assert.equal(s.w.document.getElementById('mesh-batch-del-run'), null);
+    assert.equal(s.w.MeshTasks.getHistory().filter(h => h.type === 'grade_delete').length, 2);
+});
+
+test('action history tab renders entries and undoes both grade_add and grade_delete actions', async t => {
+    const s = setup(t, 'https://school.mos.ru/spo/teacher/study-process/journal/my/100');
+    const calls = [];
+    s.w.fetch = async (url, opts = {}) => {
+        const method = opts.method || 'GET';
+        calls.push({ method, url, body: opts.body ? JSON.parse(opts.body) : null });
+        if (method === 'POST') return { ok: true, json: async () => ({ id: 888 }) };
+        if (method === 'DELETE') return { ok: true, json: async () => ({}) };
+        return { ok: false, status: 404, json: async () => ({}) };
+    };
+    s.w.document.body.innerHTML = `
+        <table><tbody>
+            <tr>
+                <td><span>Сидоров Сидор</span></td>
+                <td id="h-add"><div data-test-id="markCell-30_41_12" data-disabled-by="NOT_DISABLED"></div></td>
+                <td id="h-del"><div data-test-id="markCell-30_42_12" data-disabled-by="NOT_DISABLED"><span>4</span><span>2</span></div></td>
+            </tr>
+        </tbody></table>`;
+    s.w.sessionStorage.setItem('MESH_AUTH_HEADERS', JSON.stringify({
+        'X-Mes-RoleId': '30', 'x-mes-hostid': '1', 'aid': '14', 'Authorization': 'Bearer tok', 'Profile-Id': '3551141'
+    }));
+    s.w.sessionStorage.setItem('MESH_MARKS_MAP', JSON.stringify({ '30_42': 902 }));
+    s.load('task_center.js');
+    s.load('content.js');
+    s.w.eval('runCoreLogic()');
+
+    // 1. Send a grade (records grade_add)
+    const addCell = s.w.document.querySelector('#h-add [data-test-id]');
+    addCell.dataset.robotTargetGrade = '5';
+    const pendingAdd = s.w.eval('startSmartMatrixAPI(false)');
+    await s.flush(4); s.tick(50); await pendingAdd;
+
+    // 2. Right-click delete another grade with skipConfirm=true via local storage or confirm modal
+    s.w.document.querySelector('#h-del span').dispatchEvent(new s.w.MouseEvent('contextmenu', { button: 2, bubbles: true, cancelable: true }));
+    await s.flush(2);
+    s.w.document.getElementById('mesh-del-confirm-ok').click();
+    await s.flush(3);
+    s.tick(700);
+
+    // Open History tab
+    s.w.MeshTasks.open();
+    s.w.document.getElementById('mesh-tab-history').click();
+    const rows = Array.from(s.w.document.querySelectorAll('.mesh-history-row'));
+    assert.equal(rows.length, 2);
+    // Newest first: rows[0] is grade_delete, rows[1] is grade_add
+    rows[0].querySelector('.mesh-history-undo').click();
+    await s.flush(3);
+    const restorePost = calls.find(c => c.method === 'POST' && c.body?.student_profile_id === 30 && c.body?.schedule_lesson_id === 42);
+    assert.ok(restorePost);
+    assert.equal(restorePost.body.grade_origins[0].grade_origin, '4');
+    assert.equal(restorePost.body.weight, 2);
+    assert.equal(s.w.document.querySelector('#h-del span').style.display, '');
+
+    rows[1].querySelector('.mesh-history-undo').click();
+    await s.flush(3);
+    s.tick(700);
+    assert.ok(calls.some(c => c.method === 'DELETE' && /\/marks\/888$/.test(c.url)));
+
+    const updatedRows = Array.from(s.w.document.querySelectorAll('.mesh-history-row'));
+    assert.equal(updatedRows[0].dataset.undone, 'true');
+    assert.equal(updatedRows[1].dataset.undone, 'true');
 });
 
 test('grades report progress in the center and stop after a requested cancellation', async t => {
@@ -552,6 +885,34 @@ test('students with fewer than 4 grades show an exclamation badge next to their 
         </tr>`);
     s.w.eval('highlightLowGradeCountStudents()');
     assert.equal(s.w.document.querySelector('#r_complex .mesh-low-marks-badge'), null, '4 grades across locked, multi-mark and absence+grade cells should NOT show badge');
+
+    // Virtualization guard: 0 visible lesson marks but non-zero summary avg (5,00) does NOT show false red ! badge
+    s.w.document.querySelector('tbody').insertAdjacentHTML('beforeend', `
+        <tr id="r_virt_hidden">
+            <td><span>Васильев Олег</span></td>
+            <td></td><td></td><td></td><td>5,00</td>
+        </tr>`);
+    s.w.eval('highlightLowGradeCountStudents()');
+    assert.equal(s.w.document.querySelector('#r_virt_hidden .mesh-low-marks-badge'), null, 'virtualized off-screen marks with 5,00 avg must not trigger false ! badge');
+
+    // Horizontal column virtualization: already-seen lesson cells stay cached when scrolled out of DOM
+    s.w.document.querySelector('tbody').insertAdjacentHTML('beforeend', `
+        <tr id="r_virt_cache">
+            <td><span>Кузнецов Артём</span></td>
+            <td><div data-test-id="markCell-5_1_0">5</div></td>
+            <td><div data-test-id="markCell-5_2_0">4</div></td>
+            <td>4,50</td>
+        </tr>`);
+    s.w.eval('highlightLowGradeCountStudents()');
+    assert.ok(s.w.document.querySelector('#r_virt_cache .mesh-low-marks-badge'), '2 marks shows badge');
+    // Simulate scrolling right: old 2 cells unmount, 2 new cells mount
+    s.w.document.getElementById('r_virt_cache').innerHTML = `
+        <td><span>Кузнецов Артём</span></td>
+        <td><div data-test-id="markCell-5_3_0">5</div></td>
+        <td><div data-test-id="markCell-5_4_0">4</div></td>
+        <td>4,50</td>`;
+    s.w.eval('highlightLowGradeCountStudents()');
+    assert.equal(s.w.document.querySelector('#r_virt_cache .mesh-low-marks-badge'), null, '4 total marks across scrolled views removes badge');
 });
 
 test('MESH Нет оценок export is an empty journal, while an unknown XLSX remains an error', async t => {

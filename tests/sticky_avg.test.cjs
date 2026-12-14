@@ -200,3 +200,88 @@ test('pins contiguous rightmost summary columns and ignores plain dates or latin
 
     env.dom.window.close();
 });
+
+test('Shift+Wheel scrolls overflowing journal table horizontally without hijacking vertical or trackpad scroll', () => {
+    const html = `
+        <div id="scroll-box" class="ant-table-content" style="overflow-x: auto; width: 400px;">
+            <table role="grid" id="journal">
+                <tbody><tr><td id="cell">5</td></tr></tbody>
+            </table>
+        </div>
+    `;
+    const env = runStickyEnv(html, (doc) => {
+        const box = doc.getElementById('scroll-box');
+        Object.defineProperty(box, 'scrollWidth', { value: 1200, configurable: true });
+        Object.defineProperty(box, 'clientWidth', { value: 400, configurable: true });
+        box.scrollLeft = 100;
+    });
+
+    const box = env.document.getElementById('scroll-box');
+    const cell = env.document.getElementById('cell');
+
+    // 1. Shift+Wheel (deltaY=120, deltaX=0) scrolls horizontally and prevents default
+    const shiftWheel = new env.dom.window.WheelEvent('wheel', {
+        deltaY: 120, deltaX: 0, shiftKey: true, bubbles: true, cancelable: true
+    });
+    const notCancelled = cell.dispatchEvent(shiftWheel);
+    assert.equal(box.scrollLeft, 220);
+    assert.equal(notCancelled, false);
+
+    // 2. Normal vertical wheel (shiftKey=false) does NOT touch scrollLeft or cancel
+    const vertWheel = new env.dom.window.WheelEvent('wheel', {
+        deltaY: 120, deltaX: 0, shiftKey: false, bubbles: true, cancelable: true
+    });
+    const vertNotCancelled = cell.dispatchEvent(vertWheel);
+    assert.equal(box.scrollLeft, 220);
+    assert.equal(vertNotCancelled, true);
+
+    // 3. Trackpad horizontal scroll (deltaX!=0) is left native
+    const trackpadWheel = new env.dom.window.WheelEvent('wheel', {
+        deltaY: 10, deltaX: 50, shiftKey: true, bubbles: true, cancelable: true
+    });
+    const tpNotCancelled = cell.dispatchEvent(trackpadWheel);
+    assert.equal(box.scrollLeft, 220);
+    assert.equal(tpNotCancelled, true);
+
+    env.dom.window.close();
+});
+
+test('plain MESH SPO journal table gets gray classic scrollbar override without floating red bar and caches sticky signature', () => {
+    const html = `
+        <div id="mesh-scroll-box" class="mzcMnRAIAq9de9L3lG6M" style="overflow-x: auto; width: 600px;">
+            <table id="plain-journal">
+                <thead><tr><th id="th-1">1</th><th id="th-2">Ср.</th></tr></thead>
+                <tbody><tr><td id="td-1">5</td><td id="td-2">5,00</td></tr></tbody>
+            </table>
+        </div>
+    `;
+    let rectCalls = 0;
+    const env = runStickyEnv(html, (doc) => {
+        const box = doc.getElementById('mesh-scroll-box');
+        Object.defineProperty(box, 'scrollWidth', { value: 1800, configurable: true });
+        Object.defineProperty(box, 'clientWidth', { value: 600, configurable: true });
+        mockRect(box, 320, 600);
+        box.scrollLeft = 0;
+        const th1 = doc.getElementById('th-1');
+        const th2 = doc.getElementById('th-2');
+        th1.getBoundingClientRect = () => { rectCalls++; return { left: 0, right: 50, top: 0, bottom: 32, width: 50, height: 32 }; };
+        th2.getBoundingClientRect = () => { rectCalls++; return { left: 50, right: 100, top: 0, bottom: 32, width: 50, height: 32 }; };
+        mockRect(doc.getElementById('plain-journal'), 0, 600);
+    });
+
+    const box = env.document.getElementById('mesh-scroll-box');
+    const styleEl = env.document.getElementById('mesh-journal-scroll-style');
+
+    assert.equal(box.dataset.meshJournalScroll, '1');
+    assert.ok(styleEl && styleEl.textContent.includes('scrollbar-width: auto !important'));
+    assert.ok(styleEl.textContent.includes('scrollbar-color: auto !important'));
+    assert.ok(styleEl.textContent.includes('rgba(148, 163, 184, 0.65)'));
+    assert.equal(env.document.getElementById('mesh-journal-hbar'), null);
+
+    // Sticky signature cache skips redundant getBoundingClientRect loops on repeated SpeedmeshDOMReady
+    const callsAfterInit = rectCalls;
+    env.dispatchReady();
+    assert.equal(rectCalls, callsAfterInit);
+
+    env.dom.window.close();
+});

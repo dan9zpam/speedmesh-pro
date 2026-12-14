@@ -579,8 +579,11 @@
         mutations.forEach((m) => {
             m.addedNodes.forEach(node => {
                 if (node.nodeType === 1 && node.classList) {
+                    const isSuccess = node.classList.contains('api-success-badge');
+                    const isPhantom = node.classList.contains('mesh-phantom-grade');
+                    if (!isSuccess && !isPhantom) return;
                     const txt = node.textContent || '';
-                    if (node.classList.contains('api-success-badge') && txt.includes('✅')) processNewGrade(txt);
+                    if (isSuccess && txt.includes('✅')) processNewGrade(txt);
                     if (txt.includes('🗑️')) unlockBadge('undo_master');
                 }
             });
@@ -819,7 +822,11 @@
     });
 
     let xHist = [];
+    let lastEasterMove = 0;
     document.addEventListener('mousemove', (e) => {
+        const now = Date.now();
+        if (now - lastEasterMove < 80) return;
+        lastEasterMove = now;
         xHist.push(e.clientX);
         if(xHist.length > 20) xHist.shift();
         let dirs = 0;
@@ -830,7 +837,7 @@
         
         clearTimeout(hoverTimer);
         hoverTimer = setTimeout(()=> { unlockBadge('easter_huge_cursor'); }, 10000);
-    });
+    }, { passive: true });
     
     document.addEventListener('mouseleave', () => {
         outCount++;

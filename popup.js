@@ -39,8 +39,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const cleanupSelect = document.getElementById('cookieCleanupHours');
     const cleanupButton = document.getElementById('clearMeshCookies');
     const cleanupStatus = document.getElementById('cookieCleanupStatus');
+    const clearCacheOnLoadToggle = document.getElementById('clearCacheOnLoad');
     function renderCleanup(data) {
         cleanupSelect.value = String(data.hours);
+        if (clearCacheOnLoadToggle) {
+            clearCacheOnLoadToggle.checked = data.clearCacheOnLoad === true;
+        }
         const last = data.last;
         const scheduleText = !data.hours ? 'Автоочистка выключена.'
             : data.deferred ? 'Очистка отложена до закрытия всех вкладок МЭШ.'
@@ -52,6 +56,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     async function cleanupRequest(action, extra = {}) {
         cleanupSelect.disabled = cleanupButton.disabled = true;
+        if (clearCacheOnLoadToggle) clearCacheOnLoadToggle.disabled = true;
         try {
             const result = await chrome.runtime.sendMessage({ action, ...extra });
             if (!result?.ok) throw new Error(result?.error || 'Нет ответа от расширения');
@@ -60,12 +65,18 @@ document.addEventListener('DOMContentLoaded', () => {
             cleanupStatus.textContent = 'Ошибка: ' + error.message;
         } finally {
             cleanupSelect.disabled = cleanupButton.disabled = false;
+            if (clearCacheOnLoadToggle) clearCacheOnLoadToggle.disabled = false;
         }
     }
     cleanupRequest('getCookieCleanup');
     cleanupSelect.addEventListener('change', () => {
         cleanupRequest('setCookieCleanup', { hours: Number(cleanupSelect.value) });
     });
+    if (clearCacheOnLoadToggle) {
+        clearCacheOnLoadToggle.addEventListener('change', () => {
+            cleanupRequest('setCacheOnLoad', { enabled: clearCacheOnLoadToggle.checked });
+        });
+    }
     cleanupButton.addEventListener('click', () => {
         if (confirm('Очистить куки МЭШ сейчас, даже если журнал открыт? Может понадобиться повторный вход.')) {
             cleanupRequest('clearMeshCookies');
@@ -137,12 +148,22 @@ document.addEventListener('DOMContentLoaded', () => {
         setTimeout(() => toast.classList.remove('show'), 1500);
     }
 
+    function isSpoMeshUrl(url) {
+        try {
+            const u = new URL(url);
+            if (!['http:', 'https:'].includes(u.protocol) || u.hostname !== 'school.mos.ru') return false;
+            return u.pathname === '/spo' || u.pathname.startsWith('/spo/');
+        } catch {
+            return false;
+        }
+    }
+
     function notifyContentScript(message, warnOnOtherTab = false) {
         chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-            if (tabs[0]?.url?.includes('mos.ru')) {
+            if (tabs[0]?.id && isSpoMeshUrl(tabs[0].url)) {
                 chrome.tabs.sendMessage(tabs[0].id, message).catch(() => {});
             } else if (warnOnOtherTab) {
-                showToast("⚠️ Откройте вкладку МЭШ!");
+                showToast("⚠️ Откройте вкладку school.mos.ru/spo!");
             }
         });
     }
@@ -160,7 +181,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 
                 if (key === 'autoGrader' || key === 'architectMode') {
                     chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-                        if (tabs[0]?.url?.includes('mos.ru')) {
+                        if (tabs[0]?.id && isSpoMeshUrl(tabs[0].url)) {
                             chrome.tabs.reload(tabs[0].id);
                         }
                     });
@@ -218,7 +239,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     document.getElementById('refreshPageBtn')?.addEventListener('click', () => {
         chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-            if (tabs[0]?.url?.includes('mos.ru')) {
+            if (tabs[0]?.id && isSpoMeshUrl(tabs[0].url)) {
                 chrome.tabs.reload(tabs[0].id);
             }
         });
@@ -257,7 +278,7 @@ document.addEventListener('DOMContentLoaded', () => {
             showToast("🔄 Откат завершен!");
             setTimeout(() => {
                 chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-                    if (tabs[0]?.url?.includes('mos.ru')) {
+                    if (tabs[0]?.id && isSpoMeshUrl(tabs[0].url)) {
                         chrome.tabs.reload(tabs[0].id);
                     }
                 });
@@ -292,6 +313,11 @@ document.addEventListener('DOMContentLoaded', () => {
     const aiMemoryClearBtn = document.getElementById('aiMemoryClearBtn');
     let aiMemories = [];
 
+    function extractPopupMemKey(text) {
+        const m = String(text || '').trim().match(/^([^:\n—\-]{2,48})\s*(?::|—|\s-\s)\s*\S/);
+        return m ? m[1].replace(/\s+/g, ' ').trim().toLowerCase() : '';
+    }
+
     function renderAiMemory() {
         if (!aiMemoryList) return;
         if (aiMemoryCount) aiMemoryCount.textContent = String(aiMemories.length);
@@ -308,7 +334,43 @@ document.addEventListener('DOMContentLoaded', () => {
             const row = document.createElement('div');
             row.className = 'memory-item';
             const txt = document.createElement('span');
+            txt.style.flex = '1';
             txt.textContent = item.text;
+            const edit = document.createElement('button');
+            edit.type = 'button';
+            edit.className = 'memory-del';
+            edit.title = 'Редактировать запись';
+            edit.textContent = '✎';
+            edit.onclick = () => {
+                row.innerHTML = '';
+                const inp = document.createElement('input');
+                inp.type = 'text';
+                inp.className = 'premium-input';
+                inp.maxLength = 1000;
+                inp.value = item.text;
+                inp.style.flex = '1';
+                const ok = document.createElement('button');
+                ok.type = 'button';
+                ok.className = 'memory-del';
+                ok.title = 'Сохранить';
+                ok.textContent = '✓';
+                const commit = () => {
+                    const next = inp.value.trim().slice(0, 1000);
+                    if (!next) { renderAiMemory(); return; }
+                    aiMemories[idx] = { ...item, text: next, updatedAt: Date.now() };
+                    chrome.storage.local.set({ [AI_MEMORY_KEY]: aiMemories }, () => {
+                        renderAiMemory();
+                        showToast('Запись обновлена');
+                    });
+                };
+                ok.onclick = commit;
+                inp.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter') { e.preventDefault(); commit(); }
+                    if (e.key === 'Escape') { e.preventDefault(); renderAiMemory(); }
+                });
+                row.append(inp, ok);
+                inp.focus();
+            };
             const del = document.createElement('button');
             del.type = 'button';
             del.className = 'memory-del';
@@ -321,7 +383,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     showToast('Запись удалена');
                 });
             };
-            row.append(txt, del);
+            row.append(txt, edit, del);
             aiMemoryList.append(row);
         });
     }
@@ -340,13 +402,25 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (aiMemoryAddBtn && aiMemoryInput) {
         const addMemoryItem = () => {
-            const text = aiMemoryInput.value.trim().slice(0, 240);
+            const text = aiMemoryInput.value.trim().slice(0, 1000);
             if (!text) return;
-            aiMemories = aiMemories.concat([{ id: 'mem_' + Date.now(), text, createdAt: Date.now() }]).slice(-20);
+            const now = Date.now();
+            const key = extractPopupMemKey(text);
+            const lower = text.toLowerCase();
+            let replaced = false;
+            const idx = aiMemories.findIndex(m =>
+                m.text.toLowerCase() === lower || (key && extractPopupMemKey(m.text) === key)
+            );
+            if (idx !== -1) {
+                aiMemories[idx] = { ...aiMemories[idx], text, updatedAt: now };
+                replaced = true;
+            } else {
+                aiMemories = aiMemories.concat([{ id: 'mem_' + now, text, createdAt: now, updatedAt: now }]).slice(-500);
+            }
             aiMemoryInput.value = '';
             chrome.storage.local.set({ [AI_MEMORY_KEY]: aiMemories }, () => {
                 renderAiMemory();
-                showToast('Сохранено в память Nano');
+                showToast(replaced ? 'Запись обновлена в памяти' : 'Сохранено в память Nano');
             });
         };
         aiMemoryAddBtn.addEventListener('click', addMemoryItem);
@@ -378,8 +452,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const runOnPage = (func, arg, toastText) => {
             chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
-                if (!tabs[0]?.id || !tabs[0]?.url?.includes('mos.ru')) {
-                    showToast("⚠️ Откройте вкладку МЭШ!");
+                if (!tabs[0]?.id || !isSpoMeshUrl(tabs[0].url)) {
+                    showToast("⚠️ Откройте вкладку school.mos.ru/spo!");
                     return;
                 }
                 chrome.scripting.executeScript({

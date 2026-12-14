@@ -10,6 +10,12 @@
  body[data-theme="synthwave"] { --bg-main: #2b213a; --bg-card: #1a1625; --border: #ff007f; --text-main: #00f3ff; --text-muted: #b8b0c4; --input-bg: #2b213a; --header-bg: #1a1625; --card-hover: #211b2f; --gradient-start: #ff007f; --gradient-end: #00f3ff; }
  body[data-theme="synthwave"] .top-btn, body[data-theme="synthwave"] .preset-pill { background: #2b213a; }
  body[data-theme="crimson"] { --bg-main: #08080a; --bg-card: #120b0d; --border: #521c27; --text-main: #f5e8ea; --text-muted: #b88f96; --input-bg: #0c0709; --header-bg: #120b0d; --card-hover: #1d1014; --gradient-start: #ef4444; --gradient-end: #991b1b; }
+ body[data-theme="emerald"] { --bg-main: #070b09; --bg-card: #0d1511; --border: #1f3d2e; --text-main: #e8f5ee; --text-muted: #8fb8a1; --input-bg: #0a100d; --header-bg: #0d1511; --card-hover: #14211a; --gradient-start: #22c55e; --gradient-end: #15803d; }
+ body[data-theme="violet"] { --bg-main: #09070d; --bg-card: #120d1a; --border: #382557; --text-main: #f2ecfa; --text-muted: #b39ed6; --input-bg: #0c0912; --header-bg: #120d1a; --card-hover: #1b1428; --gradient-start: #a855f7; --gradient-end: #7e22ce; }
+ body[data-theme="light-violet"] { --bg-main: #faf8ff; --bg-card: #ffffff; --border: #d8cceb; --text-main: #1b132b; --text-muted: #5b4b75; --input-bg: #f3edff; --header-bg: #ffffff; --card-hover: #f3edff; --gradient-start: #7c3aed; --gradient-end: #6d28d9; }
+ body[data-theme="mono-violet"] { --bg-main: #f7f7fa; --bg-card: #ffffff; --border: #d4cee3; --text-main: #111116; --text-muted: #524b63; --input-bg: #f0ecf7; --header-bg: #0a0a0e; --card-hover: #f0ecf7; --gradient-start: #6d28d9; --gradient-end: #111116; }
+ body[data-theme="mono-violet"] .header h2 { color: #f8f7fc; }
+ body[data-theme="light-emerald"] { --bg-main: #f5fbf7; --bg-card: #ffffff; --border: #c7dfd0; --text-main: #0f2419; --text-muted: #3d634f; --input-bg: #e9f7ee; --header-bg: #ffffff; --card-hover: #e9f7ee; --gradient-start: #15803d; --gradient-end: #16a34a; }
 
  * { box-sizing: border-box; }
  body { width: 350px; font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif; background: var(--bg-main); color: var(--text-main); margin: 0; padding: 0; overflow-x: hidden; transition: background 0.25s, color 0.25s; }
@@ -180,6 +186,11 @@
      <option value="default">Стандартная (светлая)</option>
      <option value="dark">Тёмная (Dark)</option>
      <option value="crimson">Чёрно-красная (Crimson)</option>
+     <option value="emerald">Чёрно-зелёная (Emerald)</option>
+     <option value="violet">Чёрно-фиолетовая (Violet)</option>
+     <option value="light-violet">Бело-фиолетовая (Light Violet)</option>
+     <option value="mono-violet">Чёрно-бело-фиолетовая (Mono Violet)</option>
+     <option value="light-emerald">Бело-зелёная (Light Emerald)</option>
     </select>
    </div>
    <div class="card" style="--accent: #8b5cf6;">
@@ -187,6 +198,11 @@
     <select id="menuTheme" class="premium-input" style="cursor: pointer; margin-top: 4px;">
      <option value="dark">Dark Pro (Тёмная)</option>
      <option value="crimson">Чёрно-красная (Crimson)</option>
+     <option value="emerald">Чёрно-зелёная (Emerald)</option>
+     <option value="violet">Чёрно-фиолетовая (Violet)</option>
+     <option value="light-violet">Бело-фиолетовая (Light Violet)</option>
+     <option value="mono-violet">Чёрно-бело-фиолетовая (Mono Violet)</option>
+     <option value="light-emerald">Бело-зелёная (Light Emerald)</option>
      <option value="light">Light Mode (Светлая)</option>
      <option value="oled">OLED Black (Глубокий чёрный)</option>
      <option value="synthwave">Synthwave (Ретро-Неон)</option>
@@ -200,6 +216,11 @@
      <select id="timerTheme" class="premium-input" style="cursor: pointer;">
       <option value="default">Неоновый космос</option>
       <option value="crimson">Чёрно-красная (Crimson)</option>
+      <option value="emerald">Чёрно-зелёная (Emerald)</option>
+      <option value="violet">Чёрно-фиолетовая (Violet)</option>
+      <option value="light-violet">Бело-фиолетовая (Light Violet)</option>
+      <option value="mono-violet">Чёрно-бело-фиолетовая (Mono Violet)</option>
+      <option value="light-emerald">Бело-зелёная (Light Emerald)</option>
       <option value="minimal">Светлый минимализм</option>
       <option value="hacker">Матрица</option>
      </select>
@@ -229,7 +250,7 @@
     </div>
     <div id="aiMemoryList" class="memory-list"></div>
     <div class="input-group" style="flex-direction:row; align-items:center; margin-top:6px;">
-     <input type="text" id="aiMemoryInput" class="premium-input" maxlength="240" placeholder="Новое правило или заметка..." style="flex:1;">
+     <input type="text" id="aiMemoryInput" class="premium-input" maxlength="1000" placeholder="Новое правило или заметка..." style="flex:1;">
      <button type="button" id="aiMemoryAddBtn" class="top-btn" style="flex:0 0 auto;">Добавить</button>
     </div>
     <button type="button" id="aiMemoryClearBtn" class="btn-danger" style="display:none; margin-top:4px;">Очистить память</button>
@@ -278,6 +299,15 @@
    </div>
 
    <div class="section-title">Обслуживание МЭШ</div>
+   <div class="card" style="--accent: #14b8a6;">
+    <div class="card-header">
+     <div>
+      <div class="card-title">Очищать кэш при загрузке МЭШ</div>
+      <div class="card-desc">Сбрасывает кэш браузера и Service Worker при открытии страниц МЭШ без выхода из аккаунта</div>
+     </div>
+     <label class="switch"><input type="checkbox" id="clearCacheOnLoad"><span class="slider"></span></label>
+    </div>
+   </div>
    <div class="card" style="--accent: #14b8a6;">
     <label class="card-title" for="cookieCleanupHours">Автоочистка куки МЭШ</label>
     <div class="card-desc">Помогает при ошибках входа и зависаниях журнала</div>

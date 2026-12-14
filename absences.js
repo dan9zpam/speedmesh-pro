@@ -21,12 +21,19 @@
     }
 
     const tooltip = document.createElement('div');
+    tooltip.id = 'mesh-student-tooltip';
     tooltip.style.cssText = `
         position: fixed; display: none; z-index: 1000001;
-        background: #111827; border: 1px solid #4b5563; border-radius: 12px;
-        padding: 16px; color: white; font-family: -apple-system, system-ui, sans-serif;
-        box-shadow: 0 20px 25px -5px rgba(0,0,0,0.3); pointer-events: none;
-        min-width: 260px; border-left: 4px solid #3b82f6;
+        background: var(--mesh-tc-glass-bg, rgba(17, 24, 39, 0.94));
+        border: 1px solid var(--mesh-tc-glass-border, rgba(148, 163, 184, 0.28));
+        border-left: 3px solid var(--mesh-tc-accent, #2563eb);
+        border-radius: 10px; padding: 6px 10px;
+        color: var(--mesh-tc-text, #f8fafc);
+        font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
+        font-size: 12px; line-height: 1.35; max-width: 240px;
+        box-shadow: 0 8px 22px var(--mesh-tc-shadow, rgba(0, 0, 0, 0.35));
+        backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+        pointer-events: none;
     `;
     document.body.appendChild(tooltip);
 
@@ -141,36 +148,34 @@
             activeTooltipStudentId = studentId;
             const visitsEnabled = !!(studentId && window.MeshVisitsAPI?.isEnabled?.());
 
-            tooltip.innerHTML = `
-                <div style="font-size:10px; text-transform:uppercase; color:#9ca3af; margin-bottom:8px; letter-spacing:1px;">Профиль ученика</div>
-                <div style="font-weight:700; font-size:15px; margin-bottom:12px; color:#fff; border-bottom:1px solid #374151; padding-bottom:8px;">${escapeHtml(name)}</div>
-                
-                <div style="display:grid; grid-template-columns: 1fr auto; gap:8px; font-size:13px;">
-                    <span style="color:#d1d5db;">Взвешенный балл:</span>
-                    <b style="color:${stats.avg >= 4.5 ? '#10b981' : (stats.avg >= 3.5 ? '#fbbf24' : '#f87171')}; font-size:15px;">${stats.avg}</b>
-                    
-                    <span style="color:#d1d5db;">Пропуски (Н):</span>
-                    <b style="color:#ef4444;">${stats.n}</b>
-                    
-                    <span style="color:#d1d5db;">По болезни / ЕМИАС:</span>
-                    <b style="color:#3b82f6;">${stats.sick}</b>
-                    
-                    <span style="color:#d1d5db;">Сумма весов:</span>
-                    <b style="color:#fff;">${stats.weightTotal}</b>
-                </div>
+            // Берём официальный итоговый средний балл из правой колонки, если он есть
+            const lastTd = row.lastElementChild;
+            const officialText = lastTd ? (lastTd.textContent || '').trim().replace(',', '.') : '';
+            const officialNum = /^\d(?:[.,]\d{1,2})?$/.test(officialText) ? parseFloat(officialText) : null;
+            const displayAvg = officialNum !== null ? officialNum.toFixed(2) : stats.avg;
+            const avgNum = parseFloat(displayAvg);
+            const avgColor = avgNum >= 4.5 ? '#10b981' : (avgNum >= 3.5 ? '#fbbf24' : '#f87171');
 
-                ${visitsEnabled ? `
-                <div id="mesh-tooltip-attendance-row" style="margin-top:10px; padding-top:8px; border-top:1px solid #374151; font-size:12px; display:flex; justify-content:space-between; align-items:center;">
-                    <span style="color:#9ca3af;">Сегодня в МЭШ:</span>
-                    <b id="mesh-tooltip-visits-status" style="color:#10b981; font-size:12px;">Присутствует</b>
+            tooltip.innerHTML = `
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;font-weight:700;">
+                    <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(name)}</span>
+                    <span style="color:${avgColor};flex-shrink:0;">${displayAvg}</span>
                 </div>
-                <div style="font-size:9px; color:#60a5fa; margin-top:4px; text-align:right;">Shift + Клик: полное досье пропусков</div>
-                ` : ''}
-                
-                <div style="margin-top:8px; padding-top:8px; border-top:1px dashed #374151; font-size:10px; color:#6b7280; line-height:1.2;">
-                    Расчет: (Оценка × Вес) / Сумма весов.<br>Игнорируются системные итоги.
+                <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:3px;font-size:11px;color:var(--mesh-tc-muted, #9ca3af);">
+                    <span>Оц: <b style="color:var(--mesh-tc-text, #f8fafc);">${stats.count}</b></span>
+                    <span>Н: <b style="color:#ef4444;">${stats.n}</b></span>
+                    <span>Б: <b style="color:var(--mesh-tc-accent, #94a3b8);">${stats.sick}</b></span>
+                    <span>Вес: <b style="color:var(--mesh-tc-text, #f8fafc);">${stats.weightTotal}</b></span>
+                    ${visitsEnabled ? '<span id="mesh-tooltip-visits-status" style="color:#10b981;font-weight:600;">• МЭШ</span>' : ''}
                 </div>
             `;
+
+            const anchor = row.querySelector('td:first-child') || e.target;
+            const rect = anchor.getBoundingClientRect();
+            const left = Math.min(Math.max(8, rect.right + 10), Math.max(8, window.innerWidth - 252));
+            const top = Math.max(8, Math.min(window.innerHeight - 64, rect.top));
+            tooltip.style.left = left + 'px';
+            tooltip.style.top = top + 'px';
             tooltip.style.display = 'block';
 
             // Проверяем официальные пропуски и ЕМИАС из МЭШ
@@ -178,7 +183,7 @@
                 const summary = window.MeshVisitsAPI.getStudentAttendanceSummary(studentId);
                 const statusEl = document.getElementById('mesh-tooltip-visits-status');
                 if (statusEl && summary) {
-                    statusEl.innerText = summary.todayStatusText;
+                    statusEl.innerText = '• ' + summary.todayStatusText;
                     statusEl.style.color = summary.todayStatusColor;
                 }
             }
@@ -202,13 +207,6 @@
             }
         }
     }, true);
-
-    document.addEventListener('mousemove', (e) => {
-        if (tooltip.style.display === 'block') {
-            tooltip.style.left = (e.clientX + 20) + 'px';
-            tooltip.style.top = (e.clientY + 10) + 'px';
-        }
-    });
 
     document.addEventListener('mouseout', (e) => {
         if (e.target.tagName === 'TD' || e.target.tagName === 'SPAN') {

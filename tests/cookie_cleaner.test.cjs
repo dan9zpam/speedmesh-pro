@@ -185,3 +185,91 @@ test('clearMeshSiteData clears cookies and browsingData for MESH tabs only', asy
     assert.equal(auto2.ok, false);
     assert.equal(auto2.throttled, true);
 });
+
+test('page-load cache cleanup runs on MESH loading without clearing cookies/localStorage, respects cooldown and toggle', async () => {
+    let now = 1000000;
+    const state = { data: {}, alarms: {}, tabs: [], removed: [], browsingDataCalls: [], events: {} };
+    const event = name => ({ addListener: fn => { state.events[name] = fn; } });
+    const chrome = {
+        storage: { local: {
+            get: async key => ({ [key]: state.data[key] }),
+            set: async values => Object.assign(state.data, JSON.parse(JSON.stringify(values)))
+        } },
+        alarms: {
+            get: async name => state.alarms[name],
+            create: async (name, value) => { state.alarms[name] = { scheduledTime: value.when }; },
+            clear: async name => { delete state.alarms[name]; },
+            onAlarm: event('alarm')
+        },
+        tabs: { query: async () => state.tabs, onRemoved: event('removed'), onUpdated: event('updated') },
+        runtime: {
+            id: 'test', getURL: name => 'chrome-extension://test/' + name,
+            onMessage: event('message'), onStartup: event('startup'), onInstalled: event('installed')
+        },
+        cookies: {
+            getAll: async ({ domain }) => [{ domain: '.' + domain, path: '/', name: 'auth', storeId: '0' }],
+            remove: async details => { state.removed.push(details); return details; }
+        },
+        browsingData: {
+            remove: async (opts, types) => { state.browsingDataCalls.push({ opts, types }); }
+        }
+    };
+    vm.runInNewContext(source, { chrome, console, URL, Date: { now: () => now } });
+    const flush = () => new Promise(r => setImmediate(r));
+    const popupRequest = (action, extra = {}) => new Promise(resolve => {
+        assert.equal(state.events.message({ action, ...extra }, {
+            id: 'test', url: chrome.runtime.getURL('popup.html')
+        }, resolve), true);
+    });
+    await flush();
+
+    // По умолчанию выключено, чтобы МЭШ загружался из кэша браузера
+    const initial = await popupRequest('getCookieCleanup');
+    assert.equal(initial.clearCacheOnLoad, false);
+
+    // При выключенной настройке загрузка МЭШ не трогает кэш
+    state.events.updated(2, { status: 'loading' }, { url: 'https://school.mos.ru/spo/teacher/account/desktop', status: 'loading' });
+    await flush();
+    assert.equal(state.browsingDataCalls.length, 0);
+
+    // Включение через popup разрешает очистку cacheStorage/serviceWorkers МЭШ при загрузке
+    const on = await popupRequest('setCacheOnLoad', { enabled: true });
+    assert.equal(on.ok, true);
+    assert.equal(on.clearCacheOnLoad, true);
+
+    // Сторонний сайт и SPA-навигация (complete) не вызывают очистку кэша
+    state.events.updated(1, { status: 'loading' }, { url: 'https://example.com/', status: 'loading' });
+    await flush();
+    state.events.updated(2, { url: 'https://school.mos.ru/spo/teacher/journal' }, { url: 'https://school.mos.ru/spo/teacher/journal', status: 'complete' });
+    await flush();
+    assert.equal(state.browsingDataCalls.length, 0);
+
+    // Загрузка страницы МЭШ (status: 'loading') очищает только MESH cacheStorage и serviceWorkers, но НЕ глобальный HTTP-кэш и НЕ cookies/localStorage
+    state.events.updated(2, { status: 'loading' }, { url: 'https://school.mos.ru/spo/teacher/account/desktop', status: 'loading' });
+    await flush();
+    assert.equal(state.removed.length, 0);
+    assert.equal(state.browsingDataCalls.length, 1);
+    assert.deepEqual(Array.from(state.browsingDataCalls[0].opts.origins), ['https://school.mos.ru', 'https://dnevnik.mos.ru']);
+    assert.deepEqual({ ...state.browsingDataCalls[0].types }, { cacheStorage: true, serviceWorkers: true });
+
+    // Повторное событие в пределах 60000ms cooldown (например, редирект) игнорируется
+    now += 10000;
+    state.events.updated(2, { url: 'https://dnevnik.mos.ru/' }, { url: 'https://dnevnik.mos.ru/', status: 'loading' });
+    await flush();
+    assert.equal(state.browsingDataCalls.length, 1);
+
+    // После 60000ms следующая загрузка снова чистит cacheStorage МЭШ
+    now += 55000;
+    state.events.updated(3, { url: 'https://school.mos.ru/spo/teacher/' }, { url: 'https://school.mos.ru/spo/teacher/', status: 'loading' });
+    await flush();
+    assert.equal(state.browsingDataCalls.length, 2);
+
+    // Выключение через popup отключает автоочистку при загрузке
+    const off = await popupRequest('setCacheOnLoad', { enabled: false });
+    assert.equal(off.ok, true);
+    assert.equal(off.clearCacheOnLoad, false);
+    now += 70000;
+    state.events.updated(4, { status: 'loading' }, { url: 'https://school.mos.ru/', status: 'loading' });
+    await flush();
+    assert.equal(state.browsingDataCalls.length, 2);
+});

@@ -13,6 +13,8 @@ let extSettings = { autoGrader: true, highlightGrades: true };
 let isRobotActive = false;
 let globalGradeMode = "AUTO";
 let isColumnPickerActive = false;
+let isBatchDeleteMode = false;
+const batchDeleteSelected = new Set();
 let meshAbortProcess = false; 
 const cellStylesCache = new WeakMap(); 
 let undoHistoryStack = []; 
@@ -80,7 +82,7 @@ let initInterval = setInterval(() => {
         sessionStorage.removeItem('SPEEDMESH_PENDING_GRADES');
         let currentRoute = location.href;
         setInterval(() => {
-            if (location.href === currentRoute) return;
+            if (document.hidden || location.href === currentRoute) return;
             currentRoute = location.href;
             if (isRobotActive) meshAbortProcess = true;
             removePhantomsAndPanel();
@@ -224,39 +226,386 @@ document.addEventListener('click', (e) => {
     }
 }, true);
 
-async function executeUndoDelete(markId, visualElement, cell) {
-    if(!confirm('СбросТочно удалить эту оценку?')) return;
+let skipDeleteConfirm = false;
+try {
+    chrome.storage.local.get(['meshSkipDeleteConfirm'], (res) => {
+        if (res && res.meshSkipDeleteConfirm === true) skipDeleteConfirm = true;
+    });
+    chrome.storage.onChanged?.addListener((changes, area) => {
+        if (area === 'local' && changes.meshSkipDeleteConfirm) {
+            skipDeleteConfirm = changes.meshSkipDeleteConfirm.newValue === true;
+        }
+    });
+} catch {}
+
+function showToast(message) {
+    if (!document.body) return;
+    const prev = document.getElementById('mesh-speed-toast');
+    if (prev) prev.remove();
+    const toast = document.createElement('div');
+    toast.id = 'mesh-speed-toast';
+    toast.textContent = String(message || '');
+    toast.style.cssText = 'position:fixed;bottom:24px;right:24px;z-index:2147483647;padding:10px 14px;border-radius:12px;background:var(--mesh-tc-glass-bg,rgba(24,24,30,0.94));color:var(--mesh-tc-text,#f8fafc);border:1px solid var(--mesh-tc-glass-border,rgba(148,163,184,0.3));box-shadow:0 12px 30px rgba(0,0,0,0.4);font:13px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;pointer-events:none;';
+    document.body.appendChild(toast);
+    setTimeout(() => { if (toast.parentNode) toast.remove(); }, 3000);
+}
+
+function getMeshAuthHeaders() {
+    const tk = document.cookie.match(/(?:^|; )aupd_token=([^;]*)/);
+    const pr = document.cookie.match(/(?:^|; )profile_id=([^;]*)/);
+    let aupd_token = tk ? decodeURIComponent(tk[1]) : null;
+    let profile_id = pr ? decodeURIComponent(pr[1]) : null;
+    if (!aupd_token || !profile_id) {
+        try {
+            const stolen = JSON.parse(window.sessionStorage.getItem('MESH_AUTH_HEADERS') || '{}');
+            const auth = stolen['Authorization'] || stolen['authorization'] || '';
+            if (!aupd_token && auth) aupd_token = auth.replace(/^Bearer\s+/i, '').trim();
+            if (!profile_id) profile_id = stolen['Profile-Id'] || stolen['profile-id'] || stolen['Profile-id'] || null;
+        } catch {}
+    }
+    return { aupd_token, profile_id };
+}
+
+function buildMeshRequestHeaders() {
+    let stolen = {};
+    try {
+        const parsed = JSON.parse(window.sessionStorage.getItem('MESH_AUTH_HEADERS') || '{}');
+        if (parsed && typeof parsed === 'object') stolen = parsed;
+    } catch {}
+    const { aupd_token, profile_id } = getMeshAuthHeaders();
+    const headers = { ...stolen };
+    delete headers.authorization;
+    delete headers['profile-id'];
+    delete headers['Profile-id'];
+    headers["Accept"] = "application/json";
+    headers["x-mes-subsystem"] = headers["x-mes-subsystem"] || "journalw";
+    if (aupd_token) headers["Authorization"] = `Bearer ${aupd_token}`;
+    if (profile_id) headers["Profile-Id"] = String(profile_id);
+    return headers;
+}
+
+function confirmDeleteGrade({ studentName = '', gradeText = '' } = {}) {
+    if (skipDeleteConfirm) return Promise.resolve(true);
+    const existing = document.getElementById('mesh-delete-confirm-modal');
+    if (existing) existing.remove();
+
+    return new Promise((resolve) => {
+        const overlay = document.createElement('div');
+        overlay.id = 'mesh-delete-confirm-modal';
+        overlay.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,0.45);display:flex;align-items:center;justify-content:center;backdrop-filter:blur(4px);font:13px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;';
+
+        const card = document.createElement('div');
+        card.style.cssText = 'width:310px;max-width:92vw;padding:16px 18px;border-radius:16px;background:var(--mesh-tc-glass-bg,rgba(24,24,30,0.94));color:var(--mesh-tc-text,#f8fafc);border:1px solid var(--mesh-tc-glass-border,rgba(148,163,184,0.25));box-shadow:0 20px 50px rgba(0,0,0,0.45);display:flex;flex-direction:column;gap:10px;';
+
+        const title = document.createElement('div');
+        title.style.cssText = 'font-weight:700;font-size:14px;';
+        title.textContent = 'Удалить оценку?';
+
+        const info = document.createElement('div');
+        info.style.cssText = 'font-size:12px;color:var(--mesh-tc-muted,#cbd5e1);';
+        const parts = [studentName, gradeText ? `оценка «${gradeText}»` : ''].filter(Boolean);
+        info.textContent = parts.length ? parts.join(' · ') : 'Выбранная оценка будет удалена из журнала МЭШ.';
+
+        const label = document.createElement('label');
+        label.style.cssText = 'display:flex;align-items:center;gap:7px;font-size:12px;cursor:pointer;user-select:none;color:var(--mesh-tc-muted,#cbd5e1);';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.id = 'mesh-del-skip-confirm';
+        const cbText = document.createElement('span');
+        cbText.textContent = 'Больше не спрашивать';
+        label.append(cb, cbText);
+
+        const actions = document.createElement('div');
+        actions.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;margin-top:4px;';
+        const cancelBtn = document.createElement('button');
+        cancelBtn.type = 'button';
+        cancelBtn.id = 'mesh-del-confirm-cancel';
+        cancelBtn.textContent = 'Отмена';
+        cancelBtn.style.cssText = 'padding:6px 12px;border-radius:10px;border:1px solid var(--mesh-tc-glass-border,rgba(148,163,184,0.3));background:transparent;color:var(--mesh-tc-text,#f8fafc);cursor:pointer;font:inherit;font-weight:600;';
+        const okBtn = document.createElement('button');
+        okBtn.type = 'button';
+        okBtn.id = 'mesh-del-confirm-ok';
+        okBtn.textContent = 'Удалить';
+        okBtn.style.cssText = 'padding:6px 13px;border-radius:10px;border:none;background:#dc2626;color:#fff;cursor:pointer;font:inherit;font-weight:600;';
+        actions.append(cancelBtn, okBtn);
+
+        card.append(title, info, label, actions);
+        overlay.append(card);
+        document.body.append(overlay);
+
+        const finish = (confirmed) => {
+            document.removeEventListener('keydown', onKey);
+            overlay.remove();
+            if (confirmed && cb.checked) {
+                skipDeleteConfirm = true;
+                try { chrome.storage.local.set({ meshSkipDeleteConfirm: true }); } catch {}
+            }
+            resolve(confirmed);
+        };
+        const onKey = (ev) => {
+            if (ev.key === 'Escape') { ev.preventDefault(); finish(false); }
+            if (ev.key === 'Enter') { ev.preventDefault(); finish(true); }
+        };
+        document.addEventListener('keydown', onKey);
+        cancelBtn.onclick = () => finish(false);
+        okBtn.onclick = () => finish(true);
+        overlay.addEventListener('mousedown', (ev) => { if (ev.target === overlay) finish(false); });
+        okBtn.focus();
+    });
+}
+
+async function resolveMarkIdForCell(studentId, lessonId, cell) {
+    const key = `${studentId}_${lessonId}`;
+    try {
+        const map = JSON.parse(window.sessionStorage.getItem('MESH_MARKS_MAP') || '{}');
+        if (map[key]) return { markId: map[key], mapKey: key };
+    } catch {}
+    const fromStack = undoHistoryStack.slice().reverse().find(item => item.cell === cell);
+    if (fromStack?.id) return { markId: fromStack.id, mapKey: key };
+
+    const { aupd_token, profile_id } = getMeshAuthHeaders();
+    if (!aupd_token || !profile_id) return { markId: null, mapKey: key };
+    try {
+        const res = await fetch(`https://school.mos.ru/api/profeducation/core/teacher/v1/marks?student_profile_id=${encodeURIComponent(studentId)}&schedule_lesson_id=${encodeURIComponent(lessonId)}`, {
+            headers: buildMeshRequestHeaders(),
+            credentials: 'include'
+        });
+        if (!res.ok) return { markId: null, mapKey: key };
+        const data = await res.json();
+        const items = Array.isArray(data) ? data : (data?.items || data?.marks || data?.payload || (data?.id ? [data] : []));
+        const last = items[items.length - 1];
+        if (last?.id) {
+            try {
+                const map = JSON.parse(window.sessionStorage.getItem('MESH_MARKS_MAP') || '{}');
+                map[key] = last.id;
+                window.sessionStorage.setItem('MESH_MARKS_MAP', JSON.stringify(map));
+            } catch {}
+            return { markId: last.id, mapKey: key };
+        }
+    } catch {}
+    return { markId: null, mapKey: key };
+}
+
+function extractCellGradeMeta(cell, td) {
+    const attr = getMarkCellAttr(cell) || '';
+    const parts = attr.replace('markCell-', '').split('_');
+    const studentId = parseInt(parts[0], 10) || 0;
+    const lessonId = parseInt(parts[1], 10) || 0;
+    const controlFormId = parts[2] && parts[2] !== 'null' && parts[2] !== 'undefined' ? parseInt(parts[2], 10) : null;
+    const row = (td || cell)?.closest?.('tr, [role="row"]');
+    const studentName = (row?.children?.[0]?.textContent || '').trim().replace(/^\d+\s*\.?\s*/, '');
+    const spans = Array.from(cell?.querySelectorAll?.('span:not(.mesh-phantom-grade)') || []).filter(s => s.style?.display !== 'none');
+    let grade = '';
+    let weight = 1;
+    if (spans.length > 0) {
+        const gMatch = (spans[0].textContent || '').trim().match(/[2-5]/);
+        if (gMatch) grade = gMatch[0];
+        if (spans.length >= 2) {
+            const wMatch = (spans[1].textContent || '').trim().match(/^[1-5]$/);
+            if (wMatch) weight = parseInt(wMatch[0], 10);
+        }
+    } else if (cell) {
+        const clone = cell.cloneNode(true);
+        clone.querySelectorAll('.mesh-phantom-grade').forEach(n => n.remove());
+        const txt = (clone.textContent || '').trim().replace(/\s+/g, '');
+        const m = txt.match(/([2-5])([1-5])?/);
+        if (m) {
+            grade = m[1];
+            if (m[2]) weight = parseInt(m[2], 10);
+        }
+    }
+    return { studentId, lessonId, controlFormId, studentName, grade, weight };
+}
+
+async function restoreDeletedGrade(meta, cellHint = null) {
+    if (!meta || !meta.studentId || !meta.lessonId || !meta.grade) return false;
+    const { aupd_token, profile_id } = getMeshAuthHeaders();
+    if (!aupd_token || !profile_id) {
+        showToast('Ошибка авторизации. Обновите страницу.');
+        return false;
+    }
+    let localDb = { grade_system_ids: [], control_forms: [] };
+    try { const stored = window.sessionStorage.getItem('MESH_GLOBAL_DB'); if (stored) localDb = JSON.parse(stored); } catch {}
+    const cfs = [];
+    if (meta.controlFormId) cfs.push(meta.controlFormId);
+    if (Array.isArray(localDb.control_forms)) localDb.control_forms.forEach(cf => { if (!cfs.includes(cf)) cfs.push(cf); });
+    if (cfs.length === 0) cfs.push(null);
+    const gsIds = [...new Set([meta.gradeSystemId, ...(localDb.grade_system_ids || []), 50365, 35133, 40166].filter(Boolean))];
+    const weight = Number(meta.weight) > 0 ? Number(meta.weight) : 1;
+
+    const headers = buildMeshRequestHeaders();
+    headers['Content-Type'] = 'application/json';
+
+    for (const cf of cfs) {
+        for (const gs of gsIds) {
+            try {
+                const payload = {
+                    comment: '', is_exam: false, is_criterion: false, is_point: false, point_date: '',
+                    schedule_lesson_id: Number(meta.lessonId),
+                    student_profile_id: Number(meta.studentId),
+                    teacher_id: parseInt(profile_id, 10),
+                    control_form_id: cf,
+                    weight,
+                    theme_frame_integration_id: null,
+                    course_lesson_topic_id: null,
+                    grade_origins: [{ grade_origin: String(meta.grade), grade_system_id: gs }],
+                    grade_system_type: false
+                };
+                const res = await fetch('https://school.mos.ru/api/profeducation/core/teacher/v1/marks', {
+                    method: 'POST',
+                    headers,
+                    credentials: 'include',
+                    body: JSON.stringify(payload)
+                });
+                if (res.ok) {
+                    let newId = null;
+                    try {
+                        const data = await res.json();
+                        newId = data?.id || (Array.isArray(data) && data[0]?.id) || null;
+                    } catch {}
+                    if (newId) {
+                        try {
+                            const map = JSON.parse(window.sessionStorage.getItem('MESH_MARKS_MAP') || '{}');
+                            map[`${meta.studentId}_${meta.lessonId}`] = newId;
+                            window.sessionStorage.setItem('MESH_MARKS_MAP', JSON.stringify(map));
+                        } catch {}
+                    }
+                    const targetCell = (cellHint && cellHint.isConnected ? cellHint : null) ||
+                        document.querySelector(`[data-test-id^="markCell-${meta.studentId}_${meta.lessonId}"], [data-test-component^="markCell-${meta.studentId}_${meta.lessonId}"]`);
+                    if (targetCell) {
+                        const hiddenChildren = Array.from(targetCell.children).filter(c => !c.classList.contains('mesh-phantom-grade') && c.style.display === 'none');
+                        if (hiddenChildren.length > 0) {
+                            hiddenChildren.forEach(c => { c.style.display = ''; });
+                        } else {
+                            if (window.getComputedStyle(targetCell).position === 'static') targetCell.style.position = 'relative';
+                            const badge = document.createElement('div');
+                            badge.className = 'api-success-badge';
+                            badge.innerHTML = weight > 1 ? `${meta.grade}<sub>${weight}</sub>` : `${meta.grade}`;
+                            targetCell.appendChild(badge);
+                        }
+                    }
+                    runCoreLogic();
+                    highlightLowGradeCountStudents();
+                    showToast('Оценка восстановлена');
+                    return true;
+                }
+            } catch {}
+        }
+    }
+    showToast('Не удалось восстановить оценку');
+    return false;
+}
+
+async function executeUndoDelete(markId, visualElement, cell, { skipConfirm = false, studentName = '', gradeText = '', mapKey = '', recordHistory = true, silent = false, meta = null } = {}) {
+    if (!skipConfirm) {
+        const ok = await confirmDeleteGrade({ studentName, gradeText });
+        if (!ok) return false;
+    }
+    const capturedMeta = meta || (cell ? extractCellGradeMeta(cell) : null);
     let originalHTML = visualElement.innerHTML; let originalBg = visualElement.style.background;
     visualElement.innerHTML = "⏳"; visualElement.style.background = "#f39c12"; visualElement.style.color = "white";
 
-    const tk = document.cookie.match(/(?:^|; )aupd_token=([^;]*)/); const pr = document.cookie.match(/(?:^|; )profile_id=([^;]*)/);
-    const aupd_token = tk ? decodeURIComponent(tk[1]) : null; const profile_id = pr ? decodeURIComponent(pr[1]) : null;
-    if (!aupd_token || !profile_id) return alert("Ошибка авторизации. Обновите страницу.");
+    const { aupd_token, profile_id } = getMeshAuthHeaders();
+    if (!aupd_token || !profile_id) {
+        visualElement.innerHTML = originalHTML; visualElement.style.background = originalBg;
+        if (!silent) showToast("Ошибка авторизации. Обновите страницу.");
+        return false;
+    }
 
     try {
         const res = await fetch(`https://school.mos.ru/api/profeducation/core/teacher/v1/marks/${markId}`, {
-            method: "DELETE", headers: { "Accept": "application/json", "Authorization": `Bearer ${aupd_token}`, "Profile-Id": profile_id, "x-mes-subsystem": "journalw" }
+            method: "DELETE",
+            headers: buildMeshRequestHeaders(),
+            credentials: 'include'
         });
         if (res.ok) {
             visualElement.innerHTML = "🗑️"; visualElement.style.background = "#7f8c8d";
             undoHistoryStack = undoHistoryStack.filter(item => item.id !== markId);
-            setTimeout(() => { visualElement.remove(); runCoreLogic(); }, 1000);
+            if (mapKey) {
+                try {
+                    const map = JSON.parse(window.sessionStorage.getItem('MESH_MARKS_MAP') || '{}');
+                    delete map[mapKey];
+                    window.sessionStorage.setItem('MESH_MARKS_MAP', JSON.stringify(map));
+                } catch {}
+            }
+            if (recordHistory) {
+                const actionMeta = { ...(capturedMeta || {}), markId };
+                const canRestore = !!(actionMeta.studentId && actionMeta.lessonId && actionMeta.grade);
+                window.MeshTasks?.recordAction?.({
+                    type: 'grade_delete',
+                    label: `Удалена ${gradeText || actionMeta.grade || '?'}`,
+                    detail: studentName || actionMeta.studentName || '',
+                    meta: actionMeta,
+                    undo: canRestore ? async () => restoreDeletedGrade(actionMeta, cell) : null
+                });
+            }
+            setTimeout(() => {
+                if (visualElement) {
+                    visualElement.innerHTML = originalHTML;
+                    visualElement.style.background = originalBg;
+                    visualElement.style.color = '';
+                }
+                if (cell) {
+                    cell.querySelectorAll('.api-success-badge').forEach(el => el.remove());
+                    const nonPhantomChildren = Array.from(cell.children).filter(c => !c.classList.contains('mesh-phantom-grade'));
+                    if (nonPhantomChildren.length > 0) {
+                        nonPhantomChildren.forEach(child => { child.style.display = 'none'; });
+                    } else if (visualElement === cell) {
+                        Array.from(cell.childNodes).forEach(n => { if (n.nodeType === 3) n.textContent = ''; });
+                    }
+                } else if (visualElement) {
+                    visualElement.style.display = 'none';
+                }
+                runCoreLogic();
+                highlightLowGradeCountStudents();
+                if (!silent) showToast('Оценка удалена');
+            }, 600);
+            return true;
         } else {
             visualElement.innerHTML = "❌"; visualElement.style.background = "#e74c3c";
-            setTimeout(() => { visualElement.innerHTML = originalHTML; visualElement.style.background = originalBg; }, 2000);
+            if (!silent) showToast(`Не удалось удалить оценку (HTTP ${res.status})`);
+            setTimeout(() => { visualElement.innerHTML = originalHTML; visualElement.style.background = originalBg; visualElement.style.color = ''; }, 2000);
+            return false;
         }
     } catch(e) {
-        visualElement.innerHTML = "❌"; setTimeout(() => { visualElement.innerHTML = originalHTML; visualElement.style.background = originalBg; }, 2000);
+        visualElement.innerHTML = "❌";
+        if (!silent) showToast('Ошибка сети при удалении оценки');
+        setTimeout(() => { visualElement.innerHTML = originalHTML; visualElement.style.background = originalBg; visualElement.style.color = ''; }, 2000);
+        return false;
     }
+}
+
+function exitBatchDeleteMode() {
+    isBatchDeleteMode = false;
+    batchDeleteSelected.forEach(c => c.classList?.remove('mesh-batch-del-selected'));
+    batchDeleteSelected.clear();
 }
 
 function removePhantomsAndPanel() {
     document.querySelectorAll('.mesh-phantom-grade').forEach(el => el.remove());
     document.querySelectorAll('.mesh-col-selectable').forEach(el => el.classList.remove('mesh-col-selectable', 'mesh-col-selected'));
     document.querySelectorAll('[data-robot-target-grade]').forEach(el => el.removeAttribute('data-robot-target-grade'));
+    exitBatchDeleteMode();
     let p = document.getElementById('mesh-robot-panel'); if (p) p.remove();
     isColumnPickerActive = false;
 }
+
+window.MeshTasks?.setHistoryUndoHandler?.(async (entry) => {
+    if (!entry?.meta) return false;
+    if (entry.type === 'grade_add' && entry.meta.markId) {
+        const targetCell = document.querySelector(`[data-test-id^="markCell-${entry.meta.studentId}_${entry.meta.lessonId}"], [data-test-component^="markCell-${entry.meta.studentId}_${entry.meta.lessonId}"]`);
+        const visual = (targetCell && Array.from(targetCell.querySelectorAll('.api-success-badge, div, span')).find(el => !el.classList.contains('mesh-phantom-grade'))) || targetCell || document.createElement('div');
+        return executeUndoDelete(entry.meta.markId, visual, targetCell, {
+            skipConfirm: true,
+            mapKey: entry.meta.studentId && entry.meta.lessonId ? `${entry.meta.studentId}_${entry.meta.lessonId}` : '',
+            recordHistory: false
+        });
+    }
+    if (entry.type === 'grade_delete') {
+        return restoreDeletedGrade(entry.meta);
+    }
+    return false;
+});
 
 function clearColoredAverageGrades() {
     document.querySelectorAll('[data-mesh-colored]').forEach(cell => {
@@ -387,24 +736,65 @@ function countMarksInCell(cell) {
     return count;
 }
 
-function analyzeRowGrades(row, colDateMap) {
-    let total = 0;
-    let unexcused = 0;
-    let lastDate = '';
+let lowMarksCachePath = '';
+const lowMarksRowCache = new Map();
+
+function analyzeRowGrades(row, colDateMap, studentKey = '') {
+    if (location.pathname !== lowMarksCachePath) {
+        lowMarksCachePath = location.pathname;
+        lowMarksRowCache.clear();
+    }
     const tds = Array.from(row.children).filter(el => el.tagName === 'TD');
+    let summaryAvg = null;
+    let cellMap = studentKey ? lowMarksRowCache.get(studentKey) : null;
+    if (studentKey && !cellMap) {
+        cellMap = new Map();
+        lowMarksRowCache.set(studentKey, cellMap);
+    }
+
+    let directTotal = 0;
+    let directUnexcused = 0;
+    let directLastDate = '';
+
     for (let i = 1; i < tds.length; i++) {
         const td = tds[i];
         const rawTxt = (td.textContent || '').trim();
-        if (rawTxt && /(?:^|\s)н(?=\s|$)/i.test(rawTxt) && !/н[буп]/i.test(rawTxt)) {
-            unexcused++;
+        const isRightmostSummary = (i === tds.length - 1) && (/^\d[.,]\d{1,2}$/.test(rawTxt) || rawTxt === '—' || rawTxt === '-');
+        if (isRightmostSummary) {
+            if (/^\d[.,]\d{1,2}$/.test(rawTxt)) {
+                summaryAvg = parseFloat(rawTxt.replace(',', '.'));
+            }
+            continue;
         }
+        const unexcused = (rawTxt && /(?:^|\s)н(?=\s|$)/i.test(rawTxt) && !/н[буп]/i.test(rawTxt)) ? 1 : 0;
         const c = countMarksInCell(td);
-        if (c > 0) {
-            total += c;
-            lastDate = (colDateMap && colDateMap[i]) ? colDateMap[i] : `столбец ${i}`;
+        const dateLabel = (colDateMap && colDateMap[i]) ? colDateMap[i] : `столбец ${i}`;
+
+        if (cellMap) {
+            const inner = td.querySelector(MARK_CELL_SEL) || td;
+            const cellKey = inner.getAttribute('data-test-id') || inner.getAttribute('data-test-component') || `${dateLabel}#${i}`;
+            cellMap.set(cellKey, { count: c, unexcused, lastDate: c > 0 ? dateLabel : '' });
+        } else {
+            directUnexcused += unexcused;
+            if (c > 0) {
+                directTotal += c;
+                directLastDate = dateLabel;
+            }
         }
     }
-    return { total, unexcused, lastDate };
+
+    if (cellMap) {
+        let total = 0;
+        let unexcused = 0;
+        let lastDate = '';
+        for (const entry of cellMap.values()) {
+            total += entry.count;
+            unexcused += entry.unexcused;
+            if (entry.lastDate) lastDate = entry.lastDate;
+        }
+        return { total, unexcused, lastDate, summaryAvg };
+    }
+    return { total: directTotal, unexcused: directUnexcused, lastDate: directLastDate, summaryAvg };
 }
 
 function countRowGrades(row) {
@@ -502,16 +892,20 @@ function highlightLowGradeCountStudents() {
         const rawName = (nameCell.textContent || '').trim();
         if (!rawName || rawName.length < 3 || /^(?:список|обучающийся|фио|итого)/i.test(rawName)) return;
 
-        const info = analyzeRowGrades(row, colDateMap);
-        const sig = `${info.total}|${info.lastDate}|${info.unexcused}`;
+        const studentKey = rawName.replace(/^\d+\s*\.?\s*/, '');
+        const info = analyzeRowGrades(row, colDateMap, studentKey);
+        const sig = `${info.total}|${info.lastDate}|${info.unexcused}|${info.summaryAvg ?? ''}`;
         const existing = nameCell.querySelector('.mesh-low-marks-badge');
 
-        if (info.total < 4) {
+        // Если в правой колонке уже есть ненулевой ср. балл, но видимых оценок 0 (виртуализация колонок при скролле), не ставим ложный красный «!»
+        const isVirtualizedHidden = info.total === 0 && info.summaryAvg !== null && info.summaryAvg > 0;
+
+        if (info.total < 4 && !isVirtualizedHidden) {
             if (row.dataset.meshLowSig === sig && existing) return;
             row.dataset.meshLowSig = sig;
             const badge = existing || document.createElement('span');
             badge.className = 'mesh-low-marks-badge' + (info.total === 0 ? ' mesh-low-marks-zero' : '');
-            badge.dataset.studentName = rawName.replace(/^\d+\s*\.?\s*/, '');
+            badge.dataset.studentName = studentKey;
             badge.dataset.marksCount = String(info.total);
             badge.dataset.unexcusedCount = String(info.unexcused);
             badge.dataset.lastDate = info.lastDate;
@@ -544,7 +938,8 @@ function injectMainCSS() {
         th.mesh-col-selectable:hover { background-color: rgba(52, 152, 219, 0.25) !important; }
         th.mesh-col-selected { box-shadow: inset 0 0 0 3px #2ecc71 !important; background-color: rgba(46, 204, 113, 0.25) !important; }
         #mesh-robot-panel { position: fixed !important; bottom: 30px !important; left: 50% !important; transform: translateX(-50%) !important; background: #1e272e !important; color: white !important; padding: 15px 25px !important; border-radius: 12px !important; box-shadow: 0 10px 30px rgba(0,0,0,0.6) !important; z-index: 2147483647 !important; display: flex !important; align-items: center !important; gap: 20px !important; font-family: "Segoe UI", sans-serif !important; border: 1px solid #34495e !important; transition: 0.3s !important; }
-        .api-success-badge { background:#27ae60 !important; color:#fff !important; border-radius:6px !important; padding:4px 8px !important; font-weight:bold !important; font-size:12px !important; box-shadow: 0 0 10px rgba(46,204,113,0.6) !important; position: absolute !important; top: 50% !important; left: 50% !important; transform: translate(-50%, -50%) !important; z-index: 99 !important; display:inline-block !important; }
+        .api-success-badge { position: absolute !important; inset: 2px !important; top: 2px !important; right: 2px !important; bottom: 2px !important; left: 2px !important; transform: none !important; margin: 0 !important; padding: 0 !important; box-sizing: border-box !important; display: flex !important; align-items: center !important; justify-content: center !important; gap: 1px !important; background: rgba(34, 197, 94, 0.22) !important; color: #22c55e !important; border: 1px solid rgba(34, 197, 94, 0.65) !important; border-radius: 5px !important; font-weight: 700 !important; font-size: 13px !important; line-height: 1 !important; box-shadow: inset 0 0 0 1px rgba(34, 197, 94, 0.18) !important; z-index: 99 !important; overflow: hidden !important; pointer-events: auto !important; }
+        .api-success-badge sub { font-size: 9px !important; line-height: 1 !important; vertical-align: sub !important; opacity: 0.9 !important; }
         .mesh-low-marks-badge { display:inline-flex !important; align-items:center !important; justify-content:center !important; width:16px !important; height:16px !important; margin-left:6px !important; border-radius:999px !important; background:#f59e0b !important; color:#111827 !important; font-size:11px !important; font-weight:800 !important; line-height:1 !important; vertical-align:middle !important; box-shadow:0 0 6px rgba(245, 158, 11, 0.55) !important; cursor:pointer !important; flex-shrink:0 !important; }
         .mesh-low-marks-badge::before { content:"!" !important; }
         .mesh-low-marks-badge.mesh-low-marks-zero { background:#ef4444 !important; color:#ffffff !important; box-shadow:0 0 6px rgba(239, 68, 68, 0.6) !important; }
@@ -553,7 +948,8 @@ function injectMainCSS() {
         #mesh-low-marks-popover .mesh-lm-close { background:transparent !important; border:none !important; color:var(--mesh-tc-muted, #64748b) !important; font-size:15px !important; cursor:pointer !important; padding:0 4px !important; line-height:1 !important; }
         #mesh-low-marks-popover .mesh-lm-body { display:flex !important; flex-direction:column !important; gap:4px !important; }
         #mesh-low-marks-popover .mesh-lm-lbl { color:var(--mesh-tc-muted, #64748b) !important; font-weight:600 !important; }
-        .api-error-badge { background:#e74c3c !important; color:#fff !important; border-radius:6px !important; padding:4px 8px !important; font-weight:bold !important; font-size:11px !important; position: absolute !important; top: 50% !important; left: 50% !important; transform: translate(-50%, -50%) !important; z-index: 99 !important; cursor:help;}
+        .api-error-badge { position: absolute !important; inset: 2px !important; top: 2px !important; right: 2px !important; bottom: 2px !important; left: 2px !important; transform: none !important; margin: 0 !important; padding: 0 !important; box-sizing: border-box !important; display: flex !important; align-items: center !important; justify-content: center !important; background: rgba(239, 68, 68, 0.24) !important; color: #ef4444 !important; border: 1px solid rgba(239, 68, 68, 0.7) !important; border-radius: 5px !important; font-weight: 700 !important; font-size: 11px !important; line-height: 1 !important; z-index: 99 !important; overflow: hidden !important; cursor:help; }
+        .mesh-batch-del-selected { box-shadow: inset 0 0 0 2px #ef4444 !important; background: rgba(239, 68, 68, 0.22) !important; border-radius: 4px !important; }
     `;
     document.head.appendChild(style);
 }
@@ -892,18 +1288,48 @@ function drawRobotPanel(count) {
         return;
     }
 
+    if (isBatchDeleteMode) {
+        p.innerHTML = `
+            <div style="font-size:13px; display:flex; flex-direction:column; gap:2px; padding-right:10px;">
+                <div>Выбрано для удаления: <b id="mesh-batch-del-count" style="color:#ef4444; font-size:16px;">${batchDeleteSelected.size}</b></div>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                <button id="mesh-batch-del-run" style="background:#dc2626; color:white; border:none; padding:8px 12px; border-radius:6px; cursor:pointer; font-weight:bold;" ${batchDeleteSelected.size === 0 ? 'disabled' : ''}>Удалить выбранные (${batchDeleteSelected.size})</button>
+                <button id="mesh-batch-del-clear" style="background:#34495e; color:white; border:none; padding:8px 10px; border-radius:6px; cursor:pointer;">Сбросить</button>
+                <button id="mesh-batch-del-exit" style="background:#475569; color:white; border:none; padding:8px 10px; border-radius:6px; cursor:pointer;">Готово</button>
+            </div>
+        `;
+        document.getElementById('mesh-batch-del-run').onclick = runBatchDelete;
+        document.getElementById('mesh-batch-del-clear').onclick = () => {
+            batchDeleteSelected.forEach(c => c.classList?.remove('mesh-batch-del-selected'));
+            batchDeleteSelected.clear();
+            drawRobotPanel(0);
+        };
+        document.getElementById('mesh-batch-del-exit').onclick = () => {
+            exitBatchDeleteMode();
+            drawRobotPanel(0);
+        };
+        return;
+    }
+
     if (count === 0) {
         p.innerHTML = `
             <div style="font-size:13px; display:flex; flex-direction:column; gap:4px; padding-right:15px; border-right: 1px solid rgba(255,255,255,0.1);">
                 <div style="color:#bdc3c7;">Кликните по <b>ФИО</b> или нажмите +</div>
             </div>
-            <div style="display:flex; gap:10px; align-items:center;">
+            <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
                 <button id="mesh-cp-start" style="background:#34495e; color:white; border:none; padding:8px 15px; border-radius:6px; cursor:pointer; font-weight:bold; margin-left:10px;">📅 Выбрать столбцы</button>
+                <button id="mesh-batch-del-start" style="background:#7f1d1d; color:white; border:none; padding:8px 12px; border-radius:6px; cursor:pointer; font-weight:bold;" title="Выбрать несколько оценок для удаления">🗑️ Удалить несколько</button>
                 <button id="mesh-panel-chart-btn" style="background:#10b981; color:white; border:none; padding:8px 12px; border-radius:6px; cursor:pointer; font-weight:bold;" title="Показать аналитику и график успеваемости">📊 График</button>
                 ${reloadBtnHtml}
             </div>
         `;
         document.getElementById('mesh-cp-start').onclick = startColumnPicker;
+        document.getElementById('mesh-batch-del-start').onclick = () => {
+            isBatchDeleteMode = true;
+            batchDeleteSelected.clear();
+            drawRobotPanel(0);
+        };
         const chartBtn = document.getElementById('mesh-panel-chart-btn');
         if (chartBtn) chartBtn.onclick = showPerformanceChartModal;
         bindReloadButtons(p);
@@ -1079,7 +1505,7 @@ async function startSmartMatrixAPI(isAutoResume = false) {
             let combosToTry = [];
             for (let cf of cfs) { for (let gs of gsIds) combosToTry.push({ w: currentWeightToUse, gs: gs, c: cf }); } 
 
-            let success = false; let lastErrTxt = ""; let returnedMarkId = null;
+            let success = false; let lastErrTxt = ""; let returnedMarkId = null; let winningCfId = null;
 
             for (let combo of combosToTry) {
                 if (meshAbortProcess || location.href !== operationRoute) break;
@@ -1093,7 +1519,7 @@ async function startSmartMatrixAPI(isAutoResume = false) {
                     const payload = { "comment": "", "is_exam": false, "is_criterion": false, "is_point": false, "point_date": "", "schedule_lesson_id": lessonId, "student_profile_id": studentId, "teacher_id": parseInt(profile_id, 10), "control_form_id": combo.c, "weight": combo.w, "theme_frame_integration_id": null, "course_lesson_topic_id": null, "grade_origins": [{"grade_origin": gradeStr, "grade_system_id": combo.gs}], "grade_system_type": false };
                     const res = await fetch("https://school.mos.ru/api/profeducation/core/teacher/v1/marks", { method: "POST", headers: reqHeaders, body: JSON.stringify(payload), signal: AbortSignal.timeout(30000) });
                     if (res.ok) { 
-                        success = true; winningGsId = combo.gs; 
+                        success = true; winningGsId = combo.gs; winningCfId = combo.c;
                         try { const resData = await res.json(); returnedMarkId = resData.id || (Array.isArray(resData) && resData[0] ? resData[0].id : null); } catch(e) {}
                         break;
                     } else { 
@@ -1120,18 +1546,32 @@ async function startSmartMatrixAPI(isAutoResume = false) {
                 } catch(e) {}
                 let badge = document.createElement('div'); 
                 badge.className = 'api-success-badge'; 
-                badge.innerHTML = `✅ ${gradeStr}`;
+                badge.innerHTML = currentWeightToUse > 1 ? `${gradeStr}<sub>${currentWeightToUse}</sub>` : `${gradeStr}`;
                 
                 if (window.getComputedStyle(cell).position === 'static') cell.style.position = 'relative';
                 
                 Array.from(cell.children).forEach(child => { if (child.style) child.style.opacity = '0'; });
                 
+                const row = cell.closest('tr, [role="row"]');
+                const studentName = (row?.children?.[0]?.textContent || '').trim().replace(/^\d+\s*\.?\s*/, '');
                 if (returnedMarkId) {
-                    badge.title = "Кликните, чтобы удалить (Отмена)"; 
+                    try {
+                        const map = JSON.parse(window.sessionStorage.getItem('MESH_MARKS_MAP') || '{}');
+                        map[`${studentId}_${lessonId}`] = returnedMarkId;
+                        window.sessionStorage.setItem('MESH_MARKS_MAP', JSON.stringify(map));
+                    } catch {}
+                    badge.title = "Выставлено в МЭШ. Кликните для отмены"; 
                     badge.style.cursor = "pointer";
-                    badge.onclick = (e) => { e.preventDefault(); e.stopPropagation(); executeUndoDelete(returnedMarkId, badge, cell); };
+                    badge.onclick = (e) => { e.preventDefault(); e.stopPropagation(); executeUndoDelete(returnedMarkId, badge, cell, { studentName, gradeText: gradeStr, mapKey: `${studentId}_${lessonId}` }); };
                     undoHistoryStack.push({ id: returnedMarkId, badge: badge, cell: cell });
                 }
+                window.MeshTasks?.recordAction?.({
+                    type: 'grade_add',
+                    label: `Выставлена ${gradeStr}${currentWeightToUse > 1 ? ' (вес ' + currentWeightToUse + ')' : ''}`,
+                    detail: studentName,
+                    meta: { markId: returnedMarkId, studentId, lessonId, grade: gradeStr, weight: currentWeightToUse, controlFormId: winningCfId, gradeSystemId: winningGsId, studentName },
+                    undo: returnedMarkId ? async () => executeUndoDelete(returnedMarkId, badge, cell, { skipConfirm: true, mapKey: `${studentId}_${lessonId}`, recordHistory: false }) : null
+                });
                 
                 cell.appendChild(badge);
             } 
@@ -1140,7 +1580,7 @@ async function startSmartMatrixAPI(isAutoResume = false) {
                 let errBadge = document.createElement('div');
                 errBadge.className = 'api-error-badge';
                 errBadge.title = lastErrTxt;
-                errBadge.innerHTML = `❌ ${gradeStr}`;
+                errBadge.innerHTML = `×${gradeStr}`;
                 if (window.getComputedStyle(cell).position === 'static') cell.style.position = 'relative';
                 cell.appendChild(errBadge);
                 if (err === 1) firstFatalErrorLog = { server_response: lastErrTxt }; 
@@ -1182,16 +1622,97 @@ async function startSmartMatrixAPI(isAutoResume = false) {
         if (task && location.href === operationRoute) runCoreLogic();
     }
 }
+async function runBatchDelete() {
+    const targets = Array.from(batchDeleteSelected).filter(c => c && c.isConnected);
+    if (targets.length === 0) return;
+
+    const ok = await confirmDeleteGrade({ studentName: `Выбрано оценок: ${targets.length}`, gradeText: '' });
+    if (!ok) return;
+
+    meshAbortProcess = false;
+    const task = window.MeshTasks?.start({
+        title: 'Массовое удаление оценок',
+        total: targets.length,
+        cancellable: true,
+        onCancel: () => { meshAbortProcess = true; }
+    });
+
+    let deletedCount = 0;
+    let errCount = 0;
+    for (let i = 0; i < targets.length; i++) {
+        if (meshAbortProcess || task?.cancelled) break;
+        const cell = targets[i];
+        const td = cell.closest('td, [role="gridcell"]') || cell;
+        const meta = extractCellGradeMeta(cell, td);
+        task?.update({ current: i, message: `Удаление ${i + 1} из ${targets.length}: ${meta.studentName || ''}` });
+
+        const { markId, mapKey } = await resolveMarkIdForCell(meta.studentId, meta.lessonId, cell);
+        if (!markId) {
+            errCount++;
+            cell.classList.remove('mesh-batch-del-selected');
+            continue;
+        }
+        const visualTarget = Array.from(cell.querySelectorAll('div, span, p')).find(el => !el.classList.contains('mesh-phantom-grade')) || cell;
+        const resOk = await executeUndoDelete(markId, visualTarget, cell, {
+            skipConfirm: true,
+            studentName: meta.studentName,
+            gradeText: meta.grade,
+            mapKey,
+            recordHistory: true,
+            silent: true,
+            meta
+        });
+        cell.classList.remove('mesh-batch-del-selected');
+        if (resOk) deletedCount++; else errCount++;
+        task?.update({ current: i + 1, message: `Удалено: ${deletedCount}. Ошибок: ${errCount}.` });
+        await sleep(10);
+    }
+
+    task?.finish(errCount > 0 ? 'error' : meshAbortProcess ? 'cancelled' : 'done', `Удалено: ${deletedCount}. Ошибок: ${errCount}.`);
+    exitBatchDeleteMode();
+    drawRobotPanel(0);
+    runCoreLogic();
+    highlightLowGradeCountStudents();
+    showToast(`Удалено оценок: ${deletedCount}${errCount ? `, ошибок: ${errCount}` : ''}`);
+}
+
 // === ГЛОБАЛЬНЫЙ ПЕРЕХВАТЧИК КЛИКОВ (EVENT DELEGATION) ===
 // Позволяет обойти любые блокировки React и z-index
 document.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    if (isBatchDeleteMode && !isRobotActive && location.pathname.includes('/journal')) {
+        if (e.target.closest('#mesh-task-center, #mesh-robot-panel, #mesh-delete-confirm-modal')) return;
+        const td = e.target.closest('td, [role="gridcell"]');
+        if (td && !td.closest('thead') && !td.closest('.ant-table-thead')) {
+            const cell = e.target.closest(MARK_CELL_SEL) || td.querySelector(MARK_CELL_SEL);
+            if (cell) {
+                e.preventDefault();
+                e.stopPropagation();
+                if (countMarksInCell(td) === 0) return;
+                const disabledBy = cell.getAttribute('data-disabled-by');
+                if (disabledBy && disabledBy !== 'NOT_DISABLED') {
+                    showToast('Ячейка заблокирована МЭШ — удалить оценку нельзя.');
+                    return;
+                }
+                if (batchDeleteSelected.has(cell)) {
+                    batchDeleteSelected.delete(cell);
+                    cell.classList.remove('mesh-batch-del-selected');
+                } else {
+                    batchDeleteSelected.add(cell);
+                    cell.classList.add('mesh-batch-del-selected');
+                }
+                drawRobotPanel(0);
+                return;
+            }
+        }
+    }
     let ph = e.target.closest('.mesh-phantom-grade');
     if (!ph) return;
     if (isAbsenceModeActive()) {
         removePhantomsAndPanel();
         return;
     }
-    
+
     e.preventDefault(); 
     e.stopPropagation(); 
     
@@ -1200,25 +1721,96 @@ document.addEventListener('mousedown', (e) => {
     let fAvg = row ? getSuggestedFromRow(row) : 0;
     let suggested = Math.round(fAvg); if (suggested < 2) suggested = 2; if (suggested > 5) suggested = 5;
 
-    if (e.button === 0) { 
-        if (ph.dataset.active === 'false') { 
-            ph.dataset.active = 'true'; 
-            ph.dataset.grade = globalGradeMode === "AUTO" ? suggested.toString() : globalGradeMode; 
-        } else { 
-            let g = parseInt(ph.dataset.grade); 
-            g--; 
-            if (g < 2) g = 5; 
-            ph.dataset.grade = g.toString(); 
-        } 
-    } else if (e.button === 2) { 
-        ph.dataset.active = 'false'; 
+    if (ph.dataset.active === 'false') { 
+        ph.dataset.active = 'true'; 
+        ph.dataset.grade = globalGradeMode === "AUTO" ? suggested.toString() : globalGradeMode; 
+    } else { 
+        let g = parseInt(ph.dataset.grade); 
+        g--; 
+        if (g < 2) g = 5; 
+        ph.dataset.grade = g.toString(); 
     }
     updatePhantomVisuals(ph, c); 
     runCoreLogic(); 
 }, { capture: true });
 
-document.addEventListener('contextmenu', (e) => {
-    if (e.target.closest('.mesh-phantom-grade')) e.preventDefault();
+document.addEventListener('click', (e) => {
+    if (!isBatchDeleteMode || isRobotActive || !location.pathname.includes('/journal')) return;
+    if (e.target.closest('#mesh-task-center, #mesh-robot-panel, #mesh-delete-confirm-modal')) return;
+    const td = e.target.closest('td, [role="gridcell"]');
+    if (td && !td.closest('thead') && !td.closest('.ant-table-thead')) {
+        const cell = e.target.closest(MARK_CELL_SEL) || td.querySelector(MARK_CELL_SEL);
+        if (cell) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+    }
+}, { capture: true });
+
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && isBatchDeleteMode) {
+        exitBatchDeleteMode();
+        drawRobotPanel(0);
+    }
+});
+
+document.addEventListener('contextmenu', async (e) => {
+    const directPh = e.target.closest('.mesh-phantom-grade');
+    const td = e.target.closest('td, [role="gridcell"]');
+    const activePh = directPh?.dataset?.active === 'true'
+        ? directPh
+        : td?.querySelector?.('.mesh-phantom-grade[data-active="true"]');
+
+    // 1. В режиме быстрого выставления: ПКМ по ещё не отправленной оценке сразу удаляет её
+    if (activePh) {
+        e.preventDefault();
+        e.stopPropagation();
+        activePh.dataset.active = 'false';
+        const c = activePh.closest('td, [role="gridcell"]') || activePh.parentElement;
+        updatePhantomVisuals(activePh, c);
+        runCoreLogic();
+        return;
+    }
+
+    // 2. Удаление уже выставленной оценки в клетке по ПКМ (даже если поверх неё есть неактивный «+» доп. оценки)
+    if (!location.pathname.includes('/journal') || isRobotActive || isAbsenceModeActive()) return;
+    if (!td || td.closest('thead') || td.closest('.ant-table-thead')) return;
+    const cell = (directPh ? null : e.target.closest(MARK_CELL_SEL)) || td.querySelector(MARK_CELL_SEL);
+    if (!cell) return;
+    if (countMarksInCell(td) === 0) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+
+    const disabledBy = cell.getAttribute('data-disabled-by');
+    if (disabledBy && disabledBy !== 'NOT_DISABLED') {
+        showToast('Ячейка заблокирована МЭШ — удалить оценку нельзя.');
+        return;
+    }
+
+    const attr = getMarkCellAttr(cell);
+    const parts = attr.replace('markCell-', '').split('_');
+    const studentId = parts[0];
+    const lessonId = parts[1];
+    if (!studentId || !lessonId) return;
+
+    const row = td.closest('tr, [role="row"]');
+    const rawName = (row?.children?.[0]?.textContent || '').trim().replace(/^\d+\s*\.?\s*/, '');
+    const cellClone = cell.cloneNode(true);
+    cellClone.querySelectorAll('.mesh-phantom-grade').forEach(n => n.remove());
+    const gradeText = (cellClone.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 12);
+
+    const { markId, mapKey } = await resolveMarkIdForCell(studentId, lessonId, cell);
+    if (!markId) {
+        showToast('Не удалось определить ID оценки. Удалите её штатным способом МЭШ.');
+        return;
+    }
+    const visualTarget = Array.from(cell.querySelectorAll('div, span, p')).find(el => !el.classList.contains('mesh-phantom-grade')) || cell;
+    executeUndoDelete(markId, visualTarget, cell, {
+        studentName: rawName,
+        gradeText,
+        mapKey
+    });
 }, { capture: true });
 
 
@@ -1228,8 +1820,11 @@ setInterval(() => {
     if (document.hidden || !window.location.href.includes('/journal')) return;
     if (lastRenamedJournalHref === window.location.href) return;
 
-    const headerEl = document.querySelector('h1, h2, [class*="header"], [class*="title"], [class*="breadcrumb"]');
-    const sampleText = (headerEl?.textContent || '') + ' ' + (document.body?.textContent?.slice(0, 4000) || '');
+    const headers = document.querySelectorAll('h1, h2, h3, [class*="header"], [class*="title"], [class*="breadcrumb"]');
+    let sampleText = '';
+    for (let i = 0; i < headers.length && i < 6; i++) {
+        sampleText += ' ' + (headers[i].textContent || '');
+    }
     // Захватываем основную часть в match[1], а хвост вроде "-25" игнорируем
     const match = sampleText.match(/([А-ЯЁA-Z]{2,5}-?\d{2,4})(?:-\d{1,2})?|\b(\d{1,2}\s*["']?[А-ЯЁA-Z]["']?)\b/);
     
@@ -1444,12 +2039,20 @@ function showPerformanceChartModal() {
         lastCheckAt = now;
         // На страницах с таблицей журнала экран ошибки не показывается — не сканируем большой DOM
         if (document.querySelector('table')) return;
+        const ERROR_PHRASES = [
+            'Ошибка получения данных',
+            'Произошла ошибка, но мы уже исправляем',
+            'Что-то пошло не так',
+            'Ошибка загрузки данных',
+            'Не удалось загрузить'
+        ];
         const bodyText = document.body.textContent || '';
-        if (!bodyText.includes('Ошибка получения данных') && !bodyText.includes('Произошла ошибка, но мы уже исправляем')) {
+        const matchedPhrase = ERROR_PHRASES.find(phrase => bodyText.includes(phrase));
+        if (!matchedPhrase) {
             return;
         }
         const anchor = Array.from(document.querySelectorAll('p, div, span, h1, h2, h3'))
-            .find(el => el.children.length === 0 && (el.textContent || '').includes('Ошибка получения данных'));
+            .find(el => el.children.length === 0 && (el.textContent || '').includes(matchedPhrase));
         const host = anchor?.parentElement || document.body;
 
         const btn = document.createElement('button');
@@ -1466,6 +2069,61 @@ function showPerformanceChartModal() {
             triggerRecovery(true, btn);
         }
     }
+
+    function isMeshPageBlank() {
+        if (!document.body || document.hidden || !location.pathname.startsWith('/spo')) return false;
+        if (document.querySelector('table, nav, aside, header, [data-qa-id="Logo"], [class*="Spinner"], [class*="spinner"], [class*="Loader"], [class*="loader"], .ant-spin')) {
+            return false;
+        }
+        const rootEl = document.getElementById('root') || document.getElementById('app') || document.body;
+        const IGNORE_TAGS = new Set(['SCRIPT', 'STYLE', 'LINK', 'META', 'NOSCRIPT']);
+        let textLen = 0;
+        for (const child of Array.from(rootEl.children || [])) {
+            if (IGNORE_TAGS.has(child.tagName)) continue;
+            if (child.id && (child.id.startsWith('mesh-') || child.id.startsWith('speedmesh-'))) continue;
+            textLen += (child.textContent || '').trim().length;
+            if (textLen >= 20) return false;
+        }
+        if (rootEl !== document.body && (rootEl.children?.length || 0) === 0) {
+            textLen += (rootEl.textContent || '').trim().length;
+        }
+        return textLen < 20;
+    }
+
+    function showBlankRecoveryBanner() {
+        if (document.getElementById('mesh-blank-recovery') || !document.body) return;
+        const box = document.createElement('div');
+        box.id = 'mesh-blank-recovery';
+        box.style.cssText = 'position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:2147483646;padding:18px 22px;border-radius:16px;background:var(--mesh-tc-glass-bg,rgba(17,24,39,0.92));color:var(--mesh-tc-text,#f8fafc);border:1px solid var(--mesh-tc-glass-border,rgba(148,163,184,0.25));box-shadow:0 18px 45px rgba(0,0,0,0.45);font:13px/1.45 -apple-system,BlinkMacSystemFont,sans-serif;text-align:center;max-width:340px;';
+        box.innerHTML = `
+            <div style="font-weight:700;font-size:14px;margin-bottom:6px;">Страница МЭШ не загрузилась</div>
+            <div style="font-size:12px;opacity:0.8;margin-bottom:12px;">Если экран остался пустым, обновите вкладку или сбросьте кэш МЭШ.</div>
+            <div style="display:flex;gap:8px;justify-content:center;">
+                <button type="button" id="mesh-blank-reload" style="padding:7px 12px;border-radius:10px;border:none;background:var(--mesh-tc-accent,#2563eb);color:#fff;font-weight:600;cursor:pointer;">Обновить</button>
+                <button type="button" id="mesh-blank-clear" style="padding:7px 12px;border-radius:10px;border:1px solid var(--mesh-tc-glass-border,rgba(148,163,184,0.3));background:transparent;color:var(--mesh-tc-text,#f8fafc);font-weight:600;cursor:pointer;">Сбросить кэш</button>
+            </div>
+        `;
+        document.body.appendChild(box);
+        box.querySelector('#mesh-blank-reload')?.addEventListener('click', () => window.location.reload());
+        const clearBtn = box.querySelector('#mesh-blank-clear');
+        clearBtn?.addEventListener('click', () => triggerRecovery(false, clearBtn));
+    }
+
+    function checkBlankScreen() {
+        if (!isMeshPageBlank()) return;
+        let lastReloadAt = 0;
+        try { lastReloadAt = Number(sessionStorage.getItem('SPEEDMESH_BLANK_RELOAD_AT') || 0); } catch {}
+        if (!lastReloadAt || (Date.now() - lastReloadAt) > 60000) {
+            try { sessionStorage.setItem('SPEEDMESH_BLANK_RELOAD_AT', String(Date.now())); } catch {}
+            if (typeof window.meshTestReload === 'function') window.meshTestReload();
+            else window.location.reload();
+        } else {
+            showBlankRecoveryBanner();
+        }
+    }
+
+    window.meshTestBlankRecovery = checkBlankScreen;
     document.addEventListener('SpeedmeshDOMReady', checkErrorScreen);
     setTimeout(checkErrorScreen, 1500);
+    setTimeout(checkBlankScreen, 6500);
 })();

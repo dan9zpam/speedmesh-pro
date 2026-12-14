@@ -90,15 +90,235 @@
             glassHighlight: 'rgba(255, 200, 210, 0.2)',
             glassAccentSoft: 'rgba(239, 68, 68, 0.24)',
             tintBase: [28, 12, 16]
+        },
+        emerald: {
+            canvas: '#070b09',
+            surface: '#0d1511',
+            elevated: '#14211a',
+            hover: '#192b22',
+            hoverStrong: '#223b2f',
+            todayBg: '#12241b',
+            lockedBg: '#040605',
+            lockedBorder: '#16281f',
+            lockedText: '#8ab09b',
+            border: '#1f3d2e',
+            text: '#e8f5ee',
+            muted: '#8fb8a1',
+            mutedDark: '#6f9681',
+            accent: '#22c55e',
+            accentHover: '#4ade80',
+            accentRing: 'rgba(34, 197, 94, 0.28)',
+            selectionBg: 'rgba(34, 197, 94, 0.34)',
+            selectionText: '#ffffff',
+            primaryBg: '#15803d',
+            primaryBorder: '#16a34a',
+            primaryHover: '#16a34a',
+            primaryHoverBorder: '#22c55e',
+            doneText: '#4ade80',
+            activeControlBg: '#16a34a',
+            dangerBorder: '#ef4444',
+            dangerText: '#fca5a5',
+            dangerHoverBg: '#991b1b',
+            tagAccentBg: '#102418',
+            tagAccentBorder: '#1f5134',
+            alertInfoBg: '#0d1f15',
+            alertInfoBorder: '#1e4a31',
+            thumb: '#2f7a52',
+            thumbHover: '#3d9968',
+            glassBg: 'rgba(13, 21, 17, 0.78)',
+            glassElevated: 'rgba(20, 33, 26, 0.6)',
+            glassBtn: 'rgba(25, 43, 34, 0.66)',
+            glassBtnHover: 'rgba(34, 59, 47, 0.8)',
+            glassBorder: 'rgba(134, 239, 172, 0.2)',
+            glassHighlight: 'rgba(187, 247, 208, 0.18)',
+            glassAccentSoft: 'rgba(34, 197, 94, 0.22)',
+            tintBase: [13, 24, 18]
+        },
+        violet: {
+            canvas: '#09070d',
+            surface: '#120d1a',
+            elevated: '#1b1428',
+            hover: '#261c38',
+            hoverStrong: '#34254d',
+            todayBg: '#201633',
+            lockedBg: '#050408',
+            lockedBorder: '#241838',
+            lockedText: '#a896c8',
+            border: '#382557',
+            text: '#f2ecfa',
+            muted: '#b39ed6',
+            mutedDark: '#8b76b0',
+            accent: '#a855f7',
+            accentHover: '#c084fc',
+            accentRing: 'rgba(168, 85, 247, 0.28)',
+            selectionBg: 'rgba(168, 85, 247, 0.34)',
+            selectionText: '#ffffff',
+            primaryBg: '#7e22ce',
+            primaryBorder: '#9333ea',
+            primaryHover: '#9333ea',
+            primaryHoverBorder: '#a855f7',
+            doneText: '#34d399',
+            activeControlBg: '#9333ea',
+            dangerBorder: '#ef4444',
+            dangerText: '#fca5a5',
+            dangerHoverBg: '#991b1b',
+            tagAccentBg: '#1c112e',
+            tagAccentBorder: '#4c2882',
+            alertInfoBg: '#160e24',
+            alertInfoBorder: '#422270',
+            thumb: '#7b4fb8',
+            thumbHover: '#9566d6',
+            glassBg: 'rgba(18, 13, 26, 0.78)',
+            glassElevated: 'rgba(27, 20, 40, 0.6)',
+            glassBtn: 'rgba(38, 28, 56, 0.66)',
+            glassBtnHover: 'rgba(52, 37, 77, 0.8)',
+            glassBorder: 'rgba(216, 180, 254, 0.2)',
+            glassHighlight: 'rgba(233, 213, 255, 0.18)',
+            glassAccentSoft: 'rgba(168, 85, 247, 0.24)',
+            tintBase: [20, 14, 30]
+        },
+        'light-violet': {
+            isLight: true,
+            canvas: '#faf8ff',
+            surface: '#ffffff',
+            elevated: '#f3edff',
+            hover: '#ebe2ff',
+            hoverStrong: '#dfd0ff',
+            todayBg: '#f3e8ff',
+            lockedBg: '#f1eef7',
+            lockedBorder: '#ddd5eb',
+            lockedText: '#5e5275',
+            border: '#d8cceb',
+            text: '#1b132b',
+            muted: '#5b4b75',
+            mutedDark: '#6b5a88',
+            accent: '#7c3aed',
+            accentHover: '#6d28d9',
+            accentRing: 'rgba(124, 58, 237, 0.22)',
+            selectionBg: 'rgba(124, 58, 237, 0.24)',
+            selectionText: '#1b132b',
+            primaryBg: '#6d28d9',
+            primaryBorder: '#5b21b6',
+            primaryHover: '#5b21b6',
+            primaryHoverBorder: '#4c1d95',
+            doneText: '#047857',
+            activeControlBg: '#6d28d9',
+            dangerBorder: '#dc2626',
+            dangerText: '#b91c1c',
+            dangerHoverBg: '#b91c1c',
+            tagAccentBg: '#f3e8ff',
+            tagAccentBorder: '#c4b5fd',
+            alertInfoBg: '#f5f3ff',
+            alertInfoBorder: '#ddd6fe',
+            thumb: '#7e5ab8',
+            thumbHover: '#6d28d9',
+            glassBg: 'rgba(255, 255, 255, 0.84)',
+            glassElevated: 'rgba(243, 237, 255, 0.86)',
+            glassBtn: 'rgba(235, 226, 255, 0.85)',
+            glassBtnHover: 'rgba(223, 208, 255, 0.95)',
+            glassBorder: 'rgba(109, 40, 217, 0.18)',
+            glassHighlight: 'rgba(255, 255, 255, 0.92)',
+            glassAccentSoft: 'rgba(124, 58, 237, 0.16)',
+            tintBase: [243, 237, 255]
+        },
+        'mono-violet': {
+            isLight: true,
+            darkChrome: true,
+            canvas: '#f7f7fa',
+            surface: '#ffffff',
+            elevated: '#f0ecf7',
+            hover: '#e6dff5',
+            hoverStrong: '#d8cceb',
+            todayBg: '#efe8ff',
+            lockedBg: '#ededf3',
+            lockedBorder: '#d6d2e0',
+            lockedText: '#555066',
+            border: '#d4cee3',
+            text: '#111116',
+            muted: '#524b63',
+            mutedDark: '#675f7a',
+            accent: '#6d28d9',
+            accentHover: '#5b21b6',
+            accentRing: 'rgba(109, 40, 217, 0.24)',
+            selectionBg: 'rgba(109, 40, 217, 0.24)',
+            selectionText: '#111116',
+            primaryBg: '#6d28d9',
+            primaryBorder: '#5b21b6',
+            primaryHover: '#5b21b6',
+            primaryHoverBorder: '#4c1d95',
+            doneText: '#047857',
+            activeControlBg: '#6d28d9',
+            dangerBorder: '#dc2626',
+            dangerText: '#b91c1c',
+            dangerHoverBg: '#b91c1c',
+            tagAccentBg: '#f3e8ff',
+            tagAccentBorder: '#c4b5fd',
+            alertInfoBg: '#f5f3ff',
+            alertInfoBorder: '#ddd6fe',
+            thumb: '#6d5e8a',
+            thumbHover: '#5b21b6',
+            glassBg: 'rgba(255, 255, 255, 0.86)',
+            glassElevated: 'rgba(240, 236, 247, 0.88)',
+            glassBtn: 'rgba(230, 223, 245, 0.85)',
+            glassBtnHover: 'rgba(216, 204, 235, 0.95)',
+            glassBorder: 'rgba(17, 17, 22, 0.16)',
+            glassHighlight: 'rgba(255, 255, 255, 0.92)',
+            glassAccentSoft: 'rgba(109, 40, 217, 0.16)',
+            tintBase: [240, 236, 247]
+        },
+        'light-emerald': {
+            isLight: true,
+            canvas: '#f5fbf7',
+            surface: '#ffffff',
+            elevated: '#e9f7ee',
+            hover: '#dcf2e4',
+            hoverStrong: '#c9ebd5',
+            todayBg: '#dcfce7',
+            lockedBg: '#eef3f0',
+            lockedBorder: '#d3dfd7',
+            lockedText: '#496153',
+            border: '#c7dfd0',
+            text: '#0f2419',
+            muted: '#3d634f',
+            mutedDark: '#4f7862',
+            accent: '#15803d',
+            accentHover: '#166534',
+            accentRing: 'rgba(21, 128, 61, 0.22)',
+            selectionBg: 'rgba(21, 128, 61, 0.22)',
+            selectionText: '#0f2419',
+            primaryBg: '#15803d',
+            primaryBorder: '#166534',
+            primaryHover: '#166534',
+            primaryHoverBorder: '#14532d',
+            doneText: '#15803d',
+            activeControlBg: '#15803d',
+            dangerBorder: '#dc2626',
+            dangerText: '#b91c1c',
+            dangerHoverBg: '#b91c1c',
+            tagAccentBg: '#dcfce7',
+            tagAccentBorder: '#86efac',
+            alertInfoBg: '#f0fdf4',
+            alertInfoBorder: '#bbf7d0',
+            thumb: '#4c8264',
+            thumbHover: '#15803d',
+            glassBg: 'rgba(255, 255, 255, 0.84)',
+            glassElevated: 'rgba(233, 247, 238, 0.86)',
+            glassBtn: 'rgba(220, 242, 228, 0.85)',
+            glassBtnHover: 'rgba(201, 235, 213, 0.95)',
+            glassBorder: 'rgba(21, 128, 61, 0.18)',
+            glassHighlight: 'rgba(255, 255, 255, 0.92)',
+            glassAccentSoft: 'rgba(21, 128, 61, 0.15)',
+            tintBase: [233, 247, 238]
         }
     };
 
     function buildAdaptiveThemeCss(p) {
+        const logoColor = p.darkChrome ? '#f8f7fc' : p.text;
         return `
         :root, html, body {
-            color-scheme: dark !important;
+            color-scheme: ${p.isLight ? 'light' : 'dark'} !important;
             accent-color: ${p.accent};
-            scrollbar-color: ${p.thumb} ${p.canvas};
+            --MH-Color: ${logoColor};
             --mesh-sticky-bg: ${p.surface};
             --mesh-sticky-header-bg: ${p.canvas};
             --bs-body-bg: ${p.canvas};
@@ -156,6 +376,65 @@
             --LM-btn-on-sol-bg: ${p.hover};
             --LM-btn-on-sol-accent-cont: ${p.accent};
             --LM-switcher-selected-item-bg: ${p.hover};
+            --LM-interactive-content-accent-hover: ${p.accentHover};
+            --LM-interactive-content-accent-pressed: ${p.primaryBg};
+            --LM-theme-blue-layer-solid: ${p.primaryBg};
+            --LM-theme-blue-layer-solid-hover: ${p.primaryHover};
+            --LM-theme-blue-layer-solid-pressed: ${p.primaryBorder};
+            --LM-theme-blue-layer-soft: ${p.glassAccentSoft};
+            --LM-theme-blue-layer-soft-hover: ${p.hover};
+            --LM-theme-blue-layer-soft-pressed: ${p.hoverStrong};
+            --LM-theme-blue-layer-subtle: ${p.elevated};
+            --LM-theme-blue-layer-subtle-hover: ${p.hover};
+            --LM-theme-blue-layer-subtle-pressed: ${p.hoverStrong};
+            --LM-theme-blue-content: ${p.accent};
+            --LM-theme-blue-content-on-soft: ${p.accentHover};
+            --LM-theme-blue-content-hover: ${p.accentHover};
+            --LM-theme-blue-content-pressed: ${p.primaryBg};
+            --LM-theme-blue-icon-solid: ${p.accent};
+            --MF-Color-Active: ${p.accent};
+            --GPT-layer-accent-soft: ${p.glassAccentSoft};
+            --GPT-content-accent: ${p.accent};
+            --GPT-content-accent-on-soft: ${p.accentHover};
+            --GPT-interactive-content-accent-hover: ${p.accentHover};
+            --GPT-interactive-content-accent-pressed: ${p.primaryBg};
+            --GPT-interactive-layer-accent-soft-hover: ${p.hover};
+            --GPT-interactive-layer-accent-soft-pressed: ${p.hoverStrong};
+            --Color-BluePrimrose--5: ${p.canvas};
+            --Color-BluePrimrose--10: ${p.surface};
+            --Color-BluePrimrose--15: ${p.surface};
+            --Color-BluePrimrose--20: ${p.elevated};
+            --Color-BluePrimrose--25: ${p.border};
+            --Color-BluePrimrose--30: ${p.accentHover};
+            --Color-BluePrimrose--40: ${p.accent};
+            --Color-BluePrimrose--50: ${p.primaryBg};
+            --Color-BluePrimrose--60: ${p.primaryHover};
+            --Color-BluePrimrose--80: ${p.hover};
+            --Color-BluePrimrose--90: ${p.hoverStrong};
+            --Color-Text--blue: ${p.accent};
+            --Color-Text--link: ${p.accent};
+            --Color-Background--root: ${p.canvas};
+            --Color-LoadingProgressBackground: ${p.accent};
+            --Color-InfoBox: ${p.alertInfoBg};
+            --Color-EventCalendar--Blue1: ${p.accent};
+            --Color-EventCalendar--Blue1--08: ${p.glassAccentSoft};
+            --Color-EventCalendar--Lessons: ${p.accent};
+            --Color-EventCalendar--Lessons--08: ${p.glassAccentSoft};
+            --Color-Indigo-100: ${p.accent};
+            --Color-Indigo-90: ${p.accent};
+            --Color-Indigo-80: ${p.accentHover};
+            --Color-Indigo-70: ${p.accentHover};
+            --Color-Indigo-50: ${p.primaryBg};
+            --Color-Indigo-20: ${p.glassAccentSoft};
+            --Color-Indigo-10: ${p.elevated};
+            --Color-CurrentDay-Schedule: ${p.todayBg};
+            --MH-Background-Blue: ${p.primaryBg};
+            --MH-Background-Blue-Light: ${p.accent};
+            --NC-Background-Blue: ${p.primaryBg};
+            --NC-Background-Blue-Light: ${p.accent};
+            --MF-Color-Hover: ${p.accent};
+            --MF-Background-blue: ${p.elevated};
+            --mesh-crosshair-bg: ${p.glassAccentSoft};
         }
 
         ::selection {
@@ -214,22 +493,54 @@
             color: ${p.text} !important;
         }
         aside a:hover, nav a:hover {
-            color: #ffffff !important;
+            color: ${p.isLight && !p.darkChrome ? p.text : '#ffffff'} !important;
             background-color: ${p.hover} !important;
         }
         aside a[aria-current="page"], nav a[aria-current="page"],
         aside li[class*="active"] > a, nav li[class*="active"] > a,
         aside [class*="active"][class*="item"], nav [class*="active"][class*="item"] {
             background-color: ${p.hoverStrong} !important;
-            color: #ffffff !important;
+            color: ${p.isLight && !p.darkChrome ? p.text : '#ffffff'} !important;
             border-color: ${p.accent} !important;
         }
         aside svg, nav svg {
             color: ${p.muted} !important;
         }
         aside a[aria-current="page"] svg, nav a[aria-current="page"] svg,
-        [data-mesh-dark-text="accent"] svg {
+        [data-mesh-dark-text="accent"] svg,
+        aside a:hover svg, nav a:hover svg, aside button:hover svg, nav button:hover svg,
+        aside li:hover > a svg, nav li:hover > a svg {
             color: ${p.accent} !important;
+            fill: ${p.accent} !important;
+        }
+        .ant-spin-dot-item, [class*="Spinner"] i, [class*="spinner"] i,
+        [class*="Loader"] i, [class*="loader"] i,
+        [class*="Spinner"] span, [class*="spinner"] span {
+            background-color: ${p.accent} !important;
+        }
+        [class*="Spinner"], [class*="spinner"], [class*="Loader"], [class*="loader"] {
+            color: ${p.accent} !important;
+        }
+        svg rect[fill="#0c10a8" i], svg rect[fill="#0055cb" i],
+        svg path[fill="#0c10a8" i], svg path[fill="#364fc7" i], svg path[fill="#4c6ef5" i] {
+            fill: ${p.primaryBg} !important;
+        }
+        a[data-qa-id="Logo"] {
+            display: inline-flex !important;
+            visibility: visible !important;
+            opacity: 1 !important;
+            color: ${logoColor} !important;
+        }
+        a[data-qa-id="Logo"] svg,
+        a[data-qa-id="Logo"] path {
+            visibility: visible !important;
+            opacity: 1 !important;
+            color: ${logoColor} !important;
+            fill: ${logoColor} !important;
+        }
+        a[data-qa-id="Logo"]:hover svg,
+        a[data-qa-id="Logo"]:hover path {
+            fill: ${p.accent} !important;
         }
 
         /* 3. Заблокированные клетки журнала (ATTENDANCE, readonly и др.) */
@@ -724,13 +1035,32 @@
         }
 
         /* 13. Скроллбары */
-        ::-webkit-scrollbar { width: 10px; height: 10px; }
+        @supports not selector(::-webkit-scrollbar) {
+            :root, html, body {
+                scrollbar-color: ${p.thumb} ${p.canvas};
+            }
+        }
+        ::-webkit-scrollbar { width: 11px; height: 12px; }
         ::-webkit-scrollbar-track { background: ${p.canvas}; }
         ::-webkit-scrollbar-thumb { background: ${p.thumb}; border-radius: 5px; }
         ::-webkit-scrollbar-thumb:hover { background: ${p.thumbHover}; }
+        .ant-table-sticky-scroll {
+            background-color: ${p.canvas} !important;
+            border-top: 1px solid ${p.border} !important;
+            z-index: 6 !important;
+        }
+        .ant-table-sticky-scroll-bar {
+            background-color: ${p.thumb} !important;
+            border-radius: 6px !important;
+            min-height: 10px !important;
+        }
+        .ant-table-sticky-scroll-bar:hover,
+        .ant-table-sticky-scroll-bar-active {
+            background-color: ${p.thumbHover} !important;
+        }
 
         /* 14. Центр задач, нижний док и плавающие Liquid Glass виджеты */
-        #mesh-bottom-dock, #mesh-task-center, #speedmesh-mentor-panel, #mesh-randomizer-btn, #mesh-low-marks-popover {
+        #mesh-bottom-dock, #mesh-task-center, #speedmesh-mentor-panel, #mesh-randomizer-btn, #mesh-low-marks-popover, #mesh-student-tooltip {
             --mesh-tc-text: ${p.text};
             --mesh-tc-surface: ${p.surface};
             --mesh-tc-elevated: ${p.elevated};
@@ -754,13 +1084,48 @@
             --mesh-tc-glass-highlight: ${p.glassHighlight};
             --mesh-tc-glass-accent-soft: ${p.glassAccentSoft};
         }
+        ${p.darkChrome ? `
+        /* Гибридная чёрно-бело-фиолетовая панель навигации */
+        header, aside, nav, .ant-layout-header, .ant-layout-sider,
+        [class*="Header-header"], [class*="mes-header"], [class*="topbar"], [class*="navBar"], [class*="navbar"] {
+            background-color: #0a0a0e !important;
+            color: #f8f7fc !important;
+            border-color: #2e1f4d !important;
+        }
+        aside a, nav a, header a, header button, header span {
+            color: #f8f7fc !important;
+        }
+        aside a:hover, nav a:hover {
+            background-color: #261a3d !important;
+            color: #ffffff !important;
+        }
+        aside a[aria-current="page"], nav a[aria-current="page"],
+        aside li[class*="active"] > a, nav li[class*="active"] > a {
+            background-color: #342157 !important;
+            color: #ffffff !important;
+            border-color: #a855f7 !important;
+        }
+        aside svg, nav svg {
+            color: #b7a7d6 !important;
+        }
+        aside a:hover svg, nav a:hover svg,
+        aside a[aria-current="page"] svg, nav a[aria-current="page"] svg {
+            color: #c084fc !important;
+            fill: #c084fc !important;
+        }
+        ` : ''}
         `;
     }
 
     const THEMES = {
         'default': { css: '' },
         'dark': { css: buildAdaptiveThemeCss(PALETTES.dark), adaptive: true, palette: PALETTES.dark },
-        'crimson': { css: buildAdaptiveThemeCss(PALETTES.crimson), adaptive: true, palette: PALETTES.crimson }
+        'crimson': { css: buildAdaptiveThemeCss(PALETTES.crimson), adaptive: true, palette: PALETTES.crimson },
+        'emerald': { css: buildAdaptiveThemeCss(PALETTES.emerald), adaptive: true, palette: PALETTES.emerald },
+        'violet': { css: buildAdaptiveThemeCss(PALETTES.violet), adaptive: true, palette: PALETTES.violet },
+        'light-violet': { css: buildAdaptiveThemeCss(PALETTES['light-violet']), adaptive: false, palette: PALETTES['light-violet'] },
+        'mono-violet': { css: buildAdaptiveThemeCss(PALETTES['mono-violet']), adaptive: false, palette: PALETTES['mono-violet'] },
+        'light-emerald': { css: buildAdaptiveThemeCss(PALETTES['light-emerald']), adaptive: false, palette: PALETTES['light-emerald'] }
     };
 
     let activePalette = PALETTES.dark;
@@ -768,12 +1133,14 @@
     const SKIP_TAGS = new Set([
         'SCRIPT', 'STYLE', 'LINK', 'META', 'NOSCRIPT',
         'IMG', 'SVG', 'PATH', 'CIRCLE', 'RECT', 'POLYGON', 'LINE', 'POLYLINE',
-        'CANVAS', 'VIDEO', 'AUDIO', 'IFRAME', 'BR', 'HR'
+        'CANVAS', 'VIDEO', 'AUDIO', 'IFRAME', 'BR', 'HR',
+        'TR', 'THEAD', 'TBODY', 'COLGROUP', 'COL'
     ]);
 
     let darkObserver = null;
     let pendingNodes = new Set();
     let pendingAttrs = new Set();
+    let pendingQueue = [];
     let rafScheduled = false;
     let currentThemeKey = 'default';
 
@@ -843,6 +1210,7 @@
 
     function collectAdaptation(el, writes, lockedSet) {
         if (!el || el.nodeType !== 1 || SKIP_TAGS.has(el.tagName) || isExtensionElement(el)) return;
+        if (el.classList && (el.classList.contains('ant-table-sticky-scroll') || el.classList.contains('ant-table-sticky-scroll-bar'))) return;
         const cs = getComputedStyle(el);
 
         if (isLockedJournalCell(el, cs)) {
@@ -946,20 +1314,39 @@
         }
     }
 
-    // Двухфазное сканирование (Batch Read -> Batch Write) без Layout Thrashing
-    function scanRoots(roots) {
+    function processQueueChunk(nodes, startIdx = 0) {
         const writes = [];
         const lockedSet = new Set();
-        for (let r = 0; r < roots.length; r++) {
-            const root = roots[r];
-            if (!root || root.nodeType !== 1 || !root.isConnected || isExtensionElement(root)) continue;
-            collectAdaptation(root, writes, lockedSet);
-            const children = root.querySelectorAll('*');
-            for (let i = 0; i < children.length; i++) {
-                collectAdaptation(children[i], writes, lockedSet);
+        const useBudget = (nodes.length - startIdx) > 120;
+        const start = useBudget && typeof performance !== 'undefined' ? performance.now() : 0;
+        let i = startIdx;
+        for (; i < nodes.length; i++) {
+            collectAdaptation(nodes[i], writes, lockedSet);
+            if (useBudget && (i & 31) === 31 && (performance.now() - start) >= 6) {
+                i++;
+                break;
             }
         }
         applyWrites(writes);
+        if (i < nodes.length) {
+            for (let j = i; j < nodes.length; j++) pendingQueue.push(nodes[j]);
+            scheduleFlush();
+        }
+    }
+
+    // Двухфазное сканирование (Batch Read -> Batch Write) без Layout Thrashing
+    function scanRoots(roots) {
+        const collected = [];
+        for (let r = 0; r < roots.length; r++) {
+            const root = roots[r];
+            if (!root || root.nodeType !== 1 || !root.isConnected || isExtensionElement(root)) continue;
+            collected.push(root);
+            const children = root.querySelectorAll('*');
+            for (let i = 0; i < children.length; i++) {
+                collected.push(children[i]);
+            }
+        }
+        if (collected.length > 0) processQueueChunk(collected, 0);
     }
 
     function scanTree(root) {
@@ -989,8 +1376,10 @@
         rafScheduled = false;
         const roots = deduplicateRoots(pendingNodes);
         const attrs = Array.from(pendingAttrs);
+        const queued = pendingQueue.length > 0 ? pendingQueue.splice(0, pendingQueue.length) : [];
         pendingNodes.clear();
         pendingAttrs.clear();
+        if (queued.length > 0) processQueueChunk(queued, 0);
         if (roots.length > 0) scanRoots(roots);
         if (attrs.length > 0) {
             const writes = [];
@@ -1003,7 +1392,7 @@
     }
 
     function scheduleFlush() {
-        if ((pendingNodes.size > 0 || pendingAttrs.size > 0) && !rafScheduled) {
+        if ((pendingNodes.size > 0 || pendingAttrs.size > 0 || pendingQueue.length > 0) && !rafScheduled) {
             rafScheduled = true;
             (window.requestAnimationFrame || setTimeout)(flushPending, 16);
         }
@@ -1045,6 +1434,7 @@
         }
         pendingNodes.clear();
         pendingAttrs.clear();
+        pendingQueue = [];
         rafScheduled = false;
         resetAdaptiveAttributes();
     }

@@ -285,6 +285,8 @@ test('crimson and dark themes cover modern browser UI, ant notifications, inputs
     const styleHtml = env.document.getElementById('mesh-theme-preset-styles').innerHTML;
     assert.ok(styleHtml.includes('accent-color: #ef4444'));
     assert.ok(styleHtml.includes('scrollbar-color: #a63d50 #08080a'));
+    assert.ok(styleHtml.includes('@supports not selector(::-webkit-scrollbar)'));
+    assert.ok(styleHtml.includes('.ant-table-sticky-scroll-bar'));
     assert.ok(styleHtml.includes('::selection'));
     assert.ok(styleHtml.includes('.ant-input-affix-wrapper'));
     assert.ok(styleHtml.includes('.ant-message-notice-content'));
@@ -293,6 +295,16 @@ test('crimson and dark themes cover modern browser UI, ant notifications, inputs
     assert.ok(styleHtml.includes('tbody tr:hover > td[data-mesh-sticky="true"]'));
     assert.ok(styleHtml.includes('box-shadow: inset 0 2px 0 #ef4444'));
     assert.ok(styleHtml.includes('.ant-skeleton-content'));
+    assert.ok(styleHtml.includes('--Color-EventCalendar--Blue1: #ef4444'));
+    assert.ok(styleHtml.includes('--Color-BluePrimrose--50: #b91c1c'));
+    assert.ok(styleHtml.includes('--MF-Color-Active: #ef4444'));
+    assert.ok(styleHtml.includes('--LM-theme-blue-layer-solid: #b91c1c'));
+    assert.ok(styleHtml.includes('--mesh-crosshair-bg:'));
+    assert.ok(styleHtml.includes('.ant-spin-dot-item'));
+    assert.ok(styleHtml.includes('--Color-Indigo-100: #ef4444'));
+    assert.ok(styleHtml.includes('#mesh-student-tooltip'));
+    assert.ok(styleHtml.includes('--MH-Color: #f5e8ea'));
+    assert.ok(styleHtml.includes('a[data-qa-id="Logo"]'));
     env.dom.window.close();
 });
 
@@ -326,7 +338,32 @@ test('crimson and dark palettes meet WCAG AA contrast targets for text and scrol
         ['crimson thumb/canvas', '#a63d50', '#08080a', 3.0],
         ['dark text/surface', '#e6edf3', '#161b22', 7.0],
         ['dark muted/surface', '#8b949e', '#161b22', 4.5],
-        ['dark thumb/canvas', '#636c76', '#0d1117', 3.0]
+        ['dark thumb/canvas', '#636c76', '#0d1117', 3.0],
+        ['emerald text/surface', '#e8f5ee', '#0d1511', 7.0],
+        ['emerald muted/surface', '#8fb8a1', '#0d1511', 4.5],
+        ['emerald accent/surface', '#22c55e', '#0d1511', 4.5],
+        ['emerald white/primaryBg', '#ffffff', '#15803d', 4.5],
+        ['emerald thumb/canvas', '#2f7a52', '#070b09', 3.0],
+        ['violet text/surface', '#f2ecfa', '#120d1a', 7.0],
+        ['violet muted/surface', '#b39ed6', '#120d1a', 4.5],
+        ['violet accent/surface', '#a855f7', '#120d1a', 4.5],
+        ['violet white/primaryBg', '#ffffff', '#7e22ce', 4.5],
+        ['violet thumb/canvas', '#7b4fb8', '#09070d', 3.0],
+        ['light-violet text/surface', '#1b132b', '#ffffff', 7.0],
+        ['light-violet muted/surface', '#5b4b75', '#ffffff', 4.5],
+        ['light-violet accent/surface', '#7c3aed', '#ffffff', 4.5],
+        ['light-violet white/primaryBg', '#ffffff', '#6d28d9', 4.5],
+        ['light-violet thumb/canvas', '#7e5ab8', '#faf8ff', 3.0],
+        ['mono-violet text/surface', '#111116', '#ffffff', 7.0],
+        ['mono-violet muted/surface', '#524b63', '#ffffff', 4.5],
+        ['mono-violet accent/surface', '#6d28d9', '#ffffff', 4.5],
+        ['mono-violet white/primaryBg', '#ffffff', '#6d28d9', 4.5],
+        ['mono-violet thumb/canvas', '#6d5e8a', '#f7f7fa', 3.0],
+        ['light-emerald text/surface', '#0f2419', '#ffffff', 7.0],
+        ['light-emerald muted/surface', '#3d634f', '#ffffff', 4.5],
+        ['light-emerald accent/surface', '#15803d', '#ffffff', 4.5],
+        ['light-emerald white/primaryBg', '#ffffff', '#15803d', 4.5],
+        ['light-emerald thumb/canvas', '#4c8264', '#f5fbf7', 3.0]
     ];
 
     for (const [label, fg, bg, minRatio] of checks) {
@@ -343,6 +380,37 @@ test('popup.html and timer.js expose matching crimson theme presets', () => {
     assert.ok(popupHtml.includes('<option value="crimson">Чёрно-красная (Crimson)</option>'));
     assert.ok(timerJs.includes('crimson: {'));
     assert.ok(timerJs.includes('<option value="crimson">Чёрно-красная (Crimson)</option>'));
+
+    for (const [id, label] of [
+        ['emerald', 'Чёрно-зелёная (Emerald)'],
+        ['violet', 'Чёрно-фиолетовая (Violet)'],
+        ['light-violet', 'Бело-фиолетовая (Light Violet)'],
+        ['mono-violet', 'Чёрно-бело-фиолетовая (Mono Violet)'],
+        ['light-emerald', 'Бело-зелёная (Light Emerald)']
+    ]) {
+        assert.ok(popupHtml.includes(`body[data-theme="${id}"]`), `popup.html missing CSS for ${id}`);
+        assert.ok(popupHtml.includes(`<option value="${id}">${label}</option>`), `popup.html missing option ${id}`);
+        assert.ok(timerJs.includes(`<option value="${id}">${label}</option>`), `timer.js missing option ${id}`);
+    }
+});
+
+test('all 5 new global themes apply cleanly on /spo/ (light, dark, and hybrid mono-violet)', async () => {
+    for (const id of ['emerald', 'violet', 'light-violet', 'mono-violet', 'light-emerald']) {
+        const env = setup(id);
+        await env.flush();
+        const styleHtml = env.document.getElementById('mesh-theme-preset-styles').innerHTML;
+        assert.ok(styleHtml.length > 500, `expected non-empty CSS for ${id}`);
+        if (id.startsWith('light-') || id === 'mono-violet') {
+            assert.ok(styleHtml.includes('color-scheme: light !important'), `${id} should use light color-scheme`);
+            assert.equal(env.document.querySelectorAll('[data-mesh-dark-bg]').length, 0, `${id} must not invert DOM with dark attributes`);
+        } else {
+            assert.ok(styleHtml.includes('color-scheme: dark !important'), `${id} should use dark color-scheme`);
+        }
+        if (id === 'mono-violet') {
+            assert.ok(styleHtml.includes('#0a0a0e'), 'mono-violet should apply obsidian chrome header/sidebar');
+        }
+        env.dom.window.close();
+    }
 });
 
 test('themes override Bootstrap bg-white and MESH --LM-* tokens, and calculator does not elevate avg cells above sticky names', () => {

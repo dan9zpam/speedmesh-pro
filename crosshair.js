@@ -12,20 +12,26 @@
         // Горизонтальная линия
         const xLine = document.createElement('div');
         xLine.id = 'mesh-crosshair-x';
-        xLine.style.cssText = 'position:fixed; background:rgba(52, 152, 219, 0.15); pointer-events:none; z-index:99; display:none; transition: top 0.05s ease, height 0.05s ease; will-change: top, height, left, width; transform: translateZ(0); backface-visibility: hidden;';
+        xLine.style.cssText = 'position:fixed; top:0; left:0; background:var(--mesh-crosshair-bg, rgba(52, 152, 219, 0.14)); pointer-events:none; z-index:99; display:none; transition: transform 0.06s cubic-bezier(0.22, 1, 0.36, 1); will-change: transform; transform: translate3d(0,0,0); backface-visibility: hidden;';
         
         // Вертикальная линия
         const yLine = document.createElement('div');
         yLine.id = 'mesh-crosshair-y';
-        yLine.style.cssText = 'position:fixed; background:rgba(52, 152, 219, 0.15); pointer-events:none; z-index:99; display:none; transition: left 0.05s ease, width 0.05s ease; will-change: left, width, top, height; transform: translateZ(0); backface-visibility: hidden;';
+        yLine.style.cssText = 'position:fixed; top:0; left:0; background:var(--mesh-crosshair-bg, rgba(52, 152, 219, 0.14)); pointer-events:none; z-index:99; display:none; transition: transform 0.06s cubic-bezier(0.22, 1, 0.36, 1); will-change: transform; transform: translate3d(0,0,0); backface-visibility: hidden;';
 
         document.body.appendChild(xLine);
         document.body.appendChild(yLine);
 
         let activeCell = null;
-        let activeTarget = null; // Кэш для оптимизации
+        let activeTarget = null;
         let isEnabled = true;
         let isUpdating = false;
+        let cachedWrapEl = null;
+        let cachedWrapRect = null;
+        let cachedWrapAt = 0;
+        const invalidateWrapCache = () => { cachedWrapAt = 0; };
+        window.addEventListener('scroll', invalidateWrapCache, { passive: true, capture: true });
+        window.addEventListener('resize', invalidateWrapCache, { passive: true });
 
         // Синхронизация с тумблером (можно привязать к своему, сейчас привязан к autoGrader)
         chrome.storage.sync.get(['autoGrader'], (data) => {
@@ -69,26 +75,32 @@
 
                 const rect = cell.getBoundingClientRect();
 
-                // Ищем границы самой таблицы, чтобы крестик не вылезал за её пределы
+                // Кэшируем границы самой таблицы на 250мс для 60+ FPS без лишних reflow
                 const tableWrapper = cell.closest('.ant-table-wrapper, .Dnevnik-grid, table') || document.querySelector('main') || document.querySelector('.ant-layout-content') || document.body;
-                const wrapRect = tableWrapper.getBoundingClientRect();
+                const now = Date.now();
+                if (tableWrapper !== cachedWrapEl || (now - cachedWrapAt) > 250) {
+                    cachedWrapEl = tableWrapper;
+                    cachedWrapRect = tableWrapper.getBoundingClientRect();
+                    cachedWrapAt = now;
+                }
+                const wrapRect = cachedWrapRect;
 
-                // ГОРИЗОНТАЛЬНАЯ ЛИНИЯ 
-                xLine.style.left = Math.max(wrapRect.left, 0) + 'px';
+                // ГОРИЗОНТАЛЬНАЯ ЛИНИЯ (GPU translate3d)
+                const xLeft = Math.max(wrapRect.left, 0);
                 xLine.style.width = wrapRect.width + 'px';
-                xLine.style.top = rect.top + 'px';
                 xLine.style.height = rect.height + 'px';
+                xLine.style.transform = `translate3d(${xLeft}px, ${rect.top}px, 0)`;
                 xLine.style.display = 'block';
 
-                // ВЕРТИКАЛЬНАЯ ЛИНИЯ
-                yLine.style.top = Math.max(wrapRect.top, 0) + 'px';
-                const visibleHeight = Math.min(wrapRect.bottom, window.innerHeight) - Math.max(wrapRect.top, 0);
-                yLine.style.height = visibleHeight + 'px';
-                yLine.style.left = rect.left + 'px';
+                // ВЕРТИКАЛЬНАЯ ЛИНИЯ (GPU translate3d)
+                const yTop = Math.max(wrapRect.top, 0);
+                const visibleHeight = Math.min(wrapRect.bottom, window.innerHeight) - yTop;
                 yLine.style.width = rect.width + 'px';
+                yLine.style.height = visibleHeight + 'px';
+                yLine.style.transform = `translate3d(${rect.left}px, ${yTop}px, 0)`;
                 yLine.style.display = 'block';
             });
-        });
+        }, { passive: true });
 
         // Прячем при уходе мыши со страницы
         document.addEventListener('mouseleave', () => {

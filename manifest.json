@@ -28,10 +28,8 @@
   "content_scripts": [
     {
       "matches": [
-        "*://school.mos.ru/*",
-        "*://*.school.mos.ru/*",
-        "*://dnevnik.mos.ru/*",
-        "*://*.dnevnik.mos.ru/*"
+        "*://school.mos.ru/spo",
+        "*://school.mos.ru/spo/*"
       ],
       "js": [
         "speedup.js",
@@ -42,10 +40,8 @@
     },
     {
       "matches": [
-        "*://school.mos.ru/*",
-        "*://*.school.mos.ru/*",
-        "*://dnevnik.mos.ru/*",
-        "*://*.dnevnik.mos.ru/*"
+        "*://school.mos.ru/spo",
+        "*://school.mos.ru/spo/*"
       ],
       "js": [
         "window_manager.js",
@@ -71,7 +67,7 @@
         "absence_monitor.js"
       ],
       "run_at": "document_end",
-      "all_frames": true
+      "all_frames": false
     }
   ],
   "web_accessible_resources": [
@@ -84,16 +80,12 @@
         "ghost_mode.js"
       ],
       "matches": [
-        "*://school.mos.ru/*",
-        "*://*.school.mos.ru/*",
-        "*://dnevnik.mos.ru/*",
-        "*://*.dnevnik.mos.ru/*"
+        "*://school.mos.ru/*"
       ]
     }
   ],
   "host_permissions": [
-    "*://*.school.mos.ru/*",
-    "*://*.dnevnik.mos.ru/*"
+    "*://school.mos.ru/*"
   ],
   "background": {
     "service_worker": "background.js"

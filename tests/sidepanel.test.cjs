@@ -105,6 +105,13 @@ test('manifest stays local-only without sidePanel or external cloud AI host perm
     assert.ok(!manifest.permissions.includes('sidePanel'));
     assert.equal(manifest.side_panel, undefined);
     assert.ok(!manifest.host_permissions.includes('https://generativelanguage.googleapis.com/*'));
+    for (const cs of manifest.content_scripts) {
+        assert.deepEqual(cs.matches, ['*://school.mos.ru/spo', '*://school.mos.ru/spo/*']);
+    }
+    for (const war of manifest.web_accessible_resources) {
+        assert.deepEqual(war.matches, ['*://school.mos.ru/*']);
+    }
+    assert.deepEqual(manifest.host_permissions, ['*://school.mos.ru/*']);
 });
 
 test('analyzeJournalData, formatCompactForNano and buildFreeQuestionPrompt enrich Nano with exact facts and student cards', () => {
@@ -665,6 +672,8 @@ test('Liquid Glass bottom hub toggles without sidePanel, edits/reorders/adds cus
     const editor = doc.getElementById('mesh-ai-editor');
 
     assert.ok(aiLauncher && aiPopover && quickGrid);
+    assert.equal(aiLauncher.textContent, 'Спросить');
+    assert.match(doc.querySelector('.mesh-ai-brand').textContent, /Беседа с МЭШ/);
     assert.equal(aiPopover.hidden, true);
 
     // 1. Clicking MeshChrome AI opens the Liquid Glass bottom hub directly (no side panel)
@@ -672,7 +681,7 @@ test('Liquid Glass bottom hub toggles without sidePanel, edits/reorders/adds cus
     assert.equal(aiPopover.hidden, false);
     assert.equal(aiLauncher.getAttribute('aria-expanded'), 'true');
     const initialBtns = Array.from(quickGrid.querySelectorAll('.mesh-ai-quick-btn')).map(b => b.textContent);
-    assert.deepEqual(initialBtns, ['Сводка', 'Риски', 'Характеристика', 'Служебная', 'Идеи ДЗ', 'Должники']);
+    assert.deepEqual(initialBtns, ['Кого спросить', 'На грани', 'Прогулы', 'Сводка', 'Риски', 'Родителям', 'Характеристика', 'Служебная', 'Идеи ДЗ', 'Должники']);
 
     // 2. Clicking a quick action hides the quick actions grid immediately and reveals 'Действия'
     const actionsToggle = doc.getElementById('mesh-ai-actions-toggle');
@@ -709,17 +718,17 @@ test('Liquid Glass bottom hub toggles without sidePanel, edits/reorders/adds cus
     assert.ok(Array.isArray(storageData.meshAiQuickActions));
     assert.ok(storageData.meshAiQuickActions.some(a => a.kind === 'custom' && a.label === 'Замечание'));
 
-    // Toggle first checkbox off -> hides 'Сводка'
+    // Toggle first checkbox off -> hides 'Кого спросить'
     const firstCb = doc.querySelector('#mesh-ai-editor-list input[type="checkbox"]');
     firstCb.checked = false;
     firstCb.dispatchEvent(new dom.window.Event('change'));
     const afterToggleBtns = Array.from(quickGrid.querySelectorAll('.mesh-ai-quick-btn')).map(b => b.textContent);
-    assert.ok(!afterToggleBtns.includes('Сводка'));
+    assert.ok(!afterToggleBtns.includes('Кого спросить'));
 
     // Reset restores defaults
     doc.getElementById('mesh-ai-editor-reset').click();
     const afterResetBtns = Array.from(quickGrid.querySelectorAll('.mesh-ai-quick-btn')).map(b => b.textContent);
-    assert.deepEqual(afterResetBtns, ['Сводка', 'Риски', 'Характеристика', 'Служебная', 'Идеи ДЗ', 'Должники']);
+    assert.deepEqual(afterResetBtns, ['Кого спросить', 'На грани', 'Прогулы', 'Сводка', 'Риски', 'Родителям', 'Характеристика', 'Служебная', 'Идеи ДЗ', 'Должники']);
 
     // 4. Second click closes the hub
     aiLauncher.click();
@@ -763,9 +772,9 @@ test('Nano few-shot calibration, memory commands, response sanitizer and determi
     assert.deepEqual(bridge.parseMemoryCommand('Что ты помнишь?'), { action: 'list' });
     assert.equal(bridge.parseMemoryCommand('Кто отличники?'), null);
 
-    // 2. Few-shot initialPrompts include memory block and 2 calibration pairs
+    // 2. Few-shot initialPrompts include memory block and 4 calibration pairs
     const prompts = bridge.buildNanoInitialPrompts(['ИС-21'], [{ text: 'Подпись: с уважением, преподаватель' }]);
-    assert.equal(prompts.length, 5);
+    assert.equal(prompts.length, 9);
     assert.equal(prompts[0].role, 'system');
     assert.match(prompts[0].content, /ПАМЯТЬ ПРЕПОДАВАТЕЛЯ/);
     assert.match(prompts[0].content, /Подпись: с уважением, преподаватель/);
@@ -1013,4 +1022,178 @@ test('structured schedule parser answers today/tomorrow/weekday/substitutions de
     assert.match(botMsgs[0].textContent, /Память Gemini Nano/);
 
     dom.window.close();
+});
+
+test('1-click deterministic buttons, upgraded memory commands, inline memory panel and rewrite chips work', async () => {
+    const journalData = {
+        title: 'ОП.05 / ИС-21',
+        students: [
+            { name: 'Иванов Иван', avg: '4,40', marks: [5, 4, 4, 4, 5], absences: 0, excused: 1 },
+            { name: 'Петров Пётр', avg: '2,80', marks: [3, 3, 2], absences: 4, excused: 0 },
+            { name: 'Сидоров Сидор', avg: '3,40', marks: [3, 4], absences: 1, excused: 2 }
+        ]
+    };
+
+    // 1. Deterministic report builders
+    const askRep = bridge.buildAskPriorityReport(journalData);
+    assert.match(askRep, /Сидоров Сидор/);
+    assert.match(askRep, /Петров Пётр/);
+    assert.ok(!askRep.includes('Иванов Иван'));
+
+    const bordRep = bridge.buildBorderlineReport(journalData);
+    assert.match(bordRep, /Иванов Иван/);
+    assert.match(bordRep, /Петров Пётр/);
+    assert.match(bordRep, /Сидоров Сидор/);
+
+    const absRep = bridge.buildAbsencesReport(journalData);
+    assert.match(absRep, /Петров Пётр/);
+    assert.match(absRep, /Только по болезни/);
+
+    // 2. Upgraded memory commands, search & sanitizer
+    assert.deepEqual(bridge.parseMemoryCommand('Имей в виду: Иванов на олимпиаде'), {
+        action: 'add',
+        text: 'Иванов на олимпиаде'
+    });
+    assert.deepEqual(bridge.parseMemoryCommand('Что ты помнишь про Иванова?'), {
+        action: 'recall',
+        query: 'Иванова'
+    });
+    assert.deepEqual(bridge.parseMemoryCommand('Очисти память'), { action: 'clear' });
+    const hits = bridge.searchMemories([{ id: '1', text: 'Иванов на олимпиаде' }, { id: '2', text: 'Тон мягкий' }], 'Иванова');
+    assert.equal(hits.length, 1);
+    assert.match(bridge.cleanNanoResponse('```markdown\n### Сводка\n- Готово\n```'), /^### Сводка/);
+
+    // 3. Inline memory panel & 1-click buttons in task_center.js
+    const vm = require('node:vm');
+    const dom = new JSDOM('<!DOCTYPE html><html><body></body></html>', {
+        url: 'https://school.mos.ru/spo/teacher/journal/123'
+    });
+    const store = { meshAiMemory: [{ id: 'm1', text: 'Тон деловой', createdAt: 1 }] };
+    const changeListeners = [];
+    const chromeMock = {
+        storage: {
+            local: {
+                get: (keys, cb) => {
+                    const res = {};
+                    (Array.isArray(keys) ? keys : [keys]).forEach(k => { if (k in store) res[k] = store[k]; });
+                    if (cb) cb(res);
+                    return Promise.resolve(res);
+                },
+                set: (obj) => { Object.assign(store, obj); return Promise.resolve(); }
+            },
+            onChanged: { addListener: (fn) => changeListeners.push(fn) }
+        }
+    };
+    const origExtract = bridge.extractPageContext;
+    dom.window.MeshChromeBridge = { ...bridge, extractPageContext: () => journalData };
+    const ctx = vm.createContext({
+        window: dom.window,
+        document: dom.window.document,
+        location: dom.window.location,
+        chrome: chromeMock,
+        console,
+        setTimeout,
+        clearTimeout,
+        navigator: { clipboard: { writeText: () => Promise.resolve() } },
+        Blob,
+        URL
+    });
+    const taskCenterSrc = fs.readFileSync(path.join(__dirname, '..', 'task_center.js'), 'utf8');
+    vm.runInContext(taskCenterSrc, ctx);
+
+    const doc = dom.window.document;
+    doc.getElementById('mesh-ai-launcher').click();
+
+    // Memory button shows count and opens inline memory manager
+    const memBtn = doc.getElementById('mesh-ai-memory-btn');
+    assert.equal(memBtn.textContent, 'Память (1)');
+    memBtn.click();
+    assert.equal(doc.getElementById('mesh-ai-memory-panel').hidden, false);
+
+    // Add memory inline
+    doc.getElementById('mesh-ai-memory-input').value = 'Петров болел в октябре';
+    doc.getElementById('mesh-ai-memory-add').click();
+    assert.equal(store.meshAiMemory.length, 2);
+    assert.equal(memBtn.textContent, 'Память (2)');
+
+    // Inline edit (✎ -> change text -> ✓) overwrites entry in place
+    doc.querySelector('.mesh-ai-memory-edit').click();
+    const editInp = doc.querySelector('#mesh-ai-memory-list input[type="text"]');
+    assert.ok(editInp);
+    editInp.value = 'Тон: максимально деловой';
+    doc.querySelector('.mesh-ai-memory-save').click();
+    assert.equal(store.meshAiMemory.length, 2);
+    assert.equal(store.meshAiMemory[0].text, 'Тон: максимально деловой');
+
+    // Key-based overwrite via inline input
+    doc.getElementById('mesh-ai-memory-input').value = 'Тон: мягкий и дружелюбный';
+    doc.getElementById('mesh-ai-memory-add').click();
+    assert.equal(store.meshAiMemory.length, 2);
+    assert.equal(store.meshAiMemory[0].text, 'Тон: мягкий и дружелюбный');
+
+    // 1-click "На грани" button gives instant deterministic report
+    doc.querySelector('[data-action-id="borderline"]').click();
+    assert.match(doc.getElementById('mesh-ai-pop-reply').textContent, /Студенты на грани/);
+    // Rewrite chips stay hidden for deterministic reports
+    assert.equal(doc.querySelector('.mesh-ai-rewrite-chip').hidden, true);
+
+    // Storage change sync updates memory badge
+    changeListeners.forEach(fn => fn({ meshAiMemory: { newValue: [] } }, 'local'));
+    assert.equal(memBtn.textContent, 'Память');
+
+    bridge.extractPageContext = origExtract;
+    dom.window.close();
+});
+
+test('large memory (500x1000), upsertMemory overwrite, budgeted formatMemoryBlock and overwrite commands', () => {
+    // 1. Capacity: 520 unique items -> keeps newest 500; text > 240 chars (up to 1000) preserved
+    const bulk = Array.from({ length: 520 }, (_, i) => ({
+        id: 'm_' + i,
+        text: `Заметка №${i + 1}: ` + 'а'.repeat(300),
+        createdAt: 1000 + i
+    }));
+    const norm = bridge.normalizeMemories(bulk);
+    assert.equal(norm.length, 500);
+    assert.ok(norm[0].text.startsWith('Заметка №21:'));
+    assert.ok(norm[499].text.startsWith('Заметка №520:'));
+    assert.equal(norm[0].text.length, 313);
+
+    // 2. Key-based upsert overwrites matching prefix in place
+    let res = bridge.upsertMemory([], 'Тон писем: мягкий');
+    assert.equal(res.replaced, false);
+    assert.equal(res.list.length, 1);
+
+    res = bridge.upsertMemory(res.list, 'Тон писем: строгий и официальный');
+    assert.equal(res.replaced, true);
+    assert.equal(res.previousText, 'Тон писем: мягкий');
+    assert.equal(res.list.length, 1);
+    assert.equal(res.list[0].text, 'Тон писем: строгий и официальный');
+
+    // 3. Upsert by id overwrites entry in place
+    const idTarget = res.list[0].id;
+    res = bridge.upsertMemory(res.list, 'Новое правило без двоеточия', { id: idTarget });
+    assert.equal(res.replaced, true);
+    assert.equal(res.list[0].id, idTarget);
+    assert.equal(res.list[0].text, 'Новое правило без двоеточия');
+
+    // 4. Overwrite voice/chat commands
+    assert.deepEqual(bridge.parseMemoryCommand('Обнови в памяти: Тон писем: строгий'), {
+        action: 'add',
+        text: 'Тон писем: строгий'
+    });
+    assert.deepEqual(bridge.parseMemoryCommand('Перезапиши в памяти: Дедлайн: 20 декабря'), {
+        action: 'add',
+        text: 'Дедлайн: 20 декабря'
+    });
+
+    // 5. formatMemoryBlock enforces character/item budget while surfacing matching student notes
+    const many = Array.from({ length: 120 }, (_, i) => ({
+        id: 'b_' + i,
+        text: `Общее правило №${i}: ` + 'x'.repeat(180),
+        createdAt: 1000 + i
+    }));
+    many.unshift({ id: 'st_ivanov', text: 'Иванов: участвовал в хакатоне', createdAt: 500 });
+    const block = bridge.formatMemoryBlock(many, { studentName: 'Иванов Иван' });
+    assert.match(block, /Иванов: участвовал в хакатоне/);
+    assert.ok(block.length < 3000, `expected budgeted block < 3000 chars, got ${block.length}`);
 });

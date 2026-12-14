@@ -5,6 +5,14 @@
     const tasks = new Map();
     let sequence = 0;
     let root, launcher, drawer, list, controls, empty;
+    let historyListEl, historyEmptyEl, historyCountEl, historyPanelEl, tasksPanelEl, tabTasksBtn, tabHistoryBtn;
+    let activeDrawerTab = 'tasks';
+    const HISTORY_STORAGE_KEY = 'SPEEDMESH_ACTION_HISTORY';
+    const HISTORY_LIMIT = 100;
+    let historyEntries = [];
+    const historyUndoCallbacks = new Map();
+    let fallbackUndoHandler = null;
+    let historySequence = 0;
     const labels = { running: 'В работе', stopping: 'Останавливается', done: 'Готово', error: 'Ошибка', cancelled: 'Остановлено' };
     const active = task => task.status === 'running' || task.status === 'stopping';
 
@@ -13,14 +21,20 @@
     const MEMORY_KEY = 'meshAiMemory';
 
     const DEFAULT_AI_ACTIONS = [
+        { id: 'ask_next', label: 'Кого спросить', kind: 'ask_next', enabled: true },
+        { id: 'borderline', label: 'На грани', kind: 'borderline', enabled: true },
+        { id: 'absences', label: 'Прогулы', kind: 'absences', enabled: true },
         { id: 'summary', label: 'Сводка', kind: 'preset', enabled: true },
         { id: 'risks', label: 'Риски', kind: 'preset', enabled: true },
+        { id: 'parent', label: 'Родителям', kind: 'preset', enabled: true },
         { id: 'characteristic', label: 'Характеристика', kind: 'characteristic', enabled: true },
         { id: 'memo', label: 'Служебная', kind: 'memo', enabled: true },
         { id: 'homework', label: 'Идеи ДЗ', kind: 'preset', enabled: true },
         { id: 'debtors', label: 'Должники', kind: 'debtors', enabled: true },
+        { id: 'schedule_today', label: 'Пары сегодня', kind: 'schedule_today', enabled: false },
+        { id: 'feedback', label: 'Комментарий', kind: 'preset', enabled: false },
+        { id: 'curator', label: 'Куратору', kind: 'preset', enabled: false },
         { id: 'table', label: 'Таблица', kind: 'preset', enabled: false },
-        { id: 'parent', label: 'Родителям', kind: 'preset', enabled: false },
         { id: 'audit', label: 'Аудит', kind: 'audit', enabled: false },
         { id: 'max', label: 'В MAX', kind: 'max', enabled: false },
         { id: 'dynamics', label: 'Динамика', kind: 'preset', enabled: false },
@@ -81,7 +95,7 @@
         if (!dock) {
             dock = document.createElement('div');
             dock.id = 'mesh-bottom-dock';
-            dock.style.cssText = 'position:fixed; bottom:6px; left:50%; transform:translateX(-50%); z-index:9999999; display:flex; align-items:flex-end; justify-content:center; gap:8px; pointer-events:none;';
+            dock.style.cssText = 'position:fixed; bottom:24px; left:50%; transform:translateX(-50%); z-index:9999999; display:flex; align-items:flex-end; justify-content:center; gap:8px; pointer-events:none;';
             document.body.append(dock);
         }
         return dock;
@@ -92,6 +106,7 @@
     let teacherMemories = [];
     let renderQuickGridFn = null;
     let renderEditorListFn = null;
+    let renderMemoryListFn = null;
 
     function loadAiConfig(onDone) {
         if (typeof chrome === 'undefined' || !chrome.storage?.local) {
@@ -111,6 +126,7 @@
                 : (Array.isArray(stored?.[MEMORY_KEY]) ? stored[MEMORY_KEY] : []);
             renderQuickGridFn?.();
             renderEditorListFn?.();
+            renderMemoryListFn?.();
             onDone?.();
         });
     }
@@ -119,8 +135,9 @@
         const bridge = window.MeshChromeBridge;
         teacherMemories = bridge?.normalizeMemories ? bridge.normalizeMemories(nextList) : (Array.isArray(nextList) ? nextList : []);
         if (typeof chrome !== 'undefined' && chrome.storage?.local) {
-            chrome.storage.local.set({ [MEMORY_KEY]: teacherMemories });
+            chrome.storage?.local.set({ [MEMORY_KEY]: teacherMemories });
         }
+        renderMemoryListFn?.();
         return teacherMemories;
     }
 
@@ -167,8 +184,8 @@
                 border-radius:999px; font-size:12px; font-weight:600; line-height:1; white-space:nowrap;
                 border:1px solid var(--mesh-tc-glass-border, rgba(15, 23, 42, 0.14));
                 background:var(--mesh-tc-glass-bg, rgba(255, 255, 255, 0.74));
-                backdrop-filter:blur(22px) saturate(185%);
-                -webkit-backdrop-filter:blur(22px) saturate(185%);
+                backdrop-filter:blur(12px) saturate(160%);
+                -webkit-backdrop-filter:blur(12px) saturate(160%);
                 color:var(--mesh-tc-btn-text, var(--mesh-tc-text, #0f172a));
                 box-shadow:
                     0 8px 26px var(--mesh-tc-shadow, rgba(15, 23, 42, 0.14)),
@@ -179,14 +196,26 @@
                 background:var(--mesh-tc-glass-btn-hover, rgba(255, 255, 255, 0.92));
                 border-color:var(--mesh-tc-accent, #2563eb);
             }
-            #mesh-task-launcher { margin:0; }
+            #mesh-task-launcher { margin:0; position:relative; }
+            #mesh-task-badge {
+                position:absolute; top:-6px; right:-6px;
+                min-width:18px; height:18px; padding:0 5px;
+                border-radius:999px;
+                background:var(--mesh-tc-accent, #2563eb);
+                color:#ffffff;
+                font-size:10px; font-weight:700; line-height:18px;
+                display:inline-flex; align-items:center; justify-content:center;
+                box-shadow:0 2px 6px rgba(0, 0, 0, 0.32);
+                pointer-events:none;
+            }
+            #mesh-task-badge[hidden] { display:none !important; }
 
             #mesh-task-drawer,
             #mesh-ai-popover {
                 position:absolute; bottom:calc(100% + 12px); left:50%; transform:translateX(-50%);
                 background:var(--mesh-tc-glass-bg, rgba(255, 255, 255, 0.76));
-                backdrop-filter:blur(26px) saturate(190%);
-                -webkit-backdrop-filter:blur(26px) saturate(190%);
+                backdrop-filter:blur(12px) saturate(160%);
+                -webkit-backdrop-filter:blur(12px) saturate(160%);
                 border:1px solid var(--mesh-tc-glass-border, rgba(15, 23, 42, 0.14));
                 border-radius:20px;
                 box-shadow:
@@ -376,7 +405,43 @@
             #mesh-ai-pop-input:focus { border-color:var(--mesh-tc-accent, #2563eb); }
 
             .mesh-task-header { display:flex; align-items:center; justify-content:space-between; padding:12px 14px; border-bottom:1px solid var(--mesh-tc-glass-border, rgba(15, 23, 42, 0.1)); }
-            #mesh-task-list, #mesh-task-controls { padding:0 12px; }
+            .mesh-task-tabs { display:flex; gap:6px; padding:8px 12px; border-bottom:1px solid var(--mesh-tc-glass-border, rgba(15, 23, 42, 0.08)); }
+            .mesh-task-tab {
+                flex:1; height:30px; padding:0 10px; border-radius:10px; border:1px solid transparent;
+                background:transparent; color:var(--mesh-tc-muted, #475569); font:600 12px/1 inherit;
+                cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:6px;
+            }
+            .mesh-task-tab[aria-selected="true"] {
+                background:var(--mesh-tc-glass-elevated, rgba(255, 255, 255, 0.68));
+                color:var(--mesh-tc-text, #0f172a);
+                border-color:var(--mesh-tc-glass-border, rgba(15, 23, 42, 0.14));
+            }
+            #mesh-history-count {
+                display:inline-flex; align-items:center; justify-content:center; min-width:16px; height:16px;
+                padding:0 5px; border-radius:999px; font-size:10px; font-weight:700;
+                background:var(--mesh-tc-accent, #2563eb); color:#fff;
+            }
+            #mesh-history-count[hidden] { display:none; }
+            #mesh-task-list, #mesh-task-controls, #mesh-history-list { padding:0 12px; }
+            #mesh-history-list { max-height:42vh; overflow-y:auto; }
+            #mesh-history-empty { padding:14px; margin:0; color:var(--mesh-tc-muted, #475569); }
+            .mesh-history-row {
+                margin:8px 0; padding:9px 11px; display:flex; align-items:center; justify-content:space-between; gap:10px;
+                background:var(--mesh-tc-glass-elevated, rgba(255, 255, 255, 0.56));
+                border:1px solid var(--mesh-tc-glass-border, rgba(15, 23, 42, 0.1));
+                border-radius:12px;
+            }
+            .mesh-history-info { min-width:0; flex:1; }
+            .mesh-history-title { font-weight:600; font-size:12px; overflow-wrap:anywhere; }
+            .mesh-history-meta { font-size:11px; color:var(--mesh-tc-muted, #475569); margin-top:2px; overflow-wrap:anywhere; }
+            .mesh-history-row[data-undone="true"] .mesh-history-title { text-decoration:line-through; opacity:0.65; }
+            .mesh-history-undo {
+                flex-shrink:0; height:26px; padding:0 10px; border-radius:8px; font:600 11px/1 inherit;
+                border:1px solid var(--mesh-tc-glass-border, rgba(15, 23, 42, 0.16));
+                background:var(--mesh-tc-glass-bg, rgba(255, 255, 255, 0.65));
+                color:var(--mesh-tc-text, #0f172a); cursor:pointer;
+            }
+            .mesh-history-undo:disabled { opacity:0.55; cursor:default; }
             .mesh-task-row {
                 margin:10px 0; padding:11px;
                 background:var(--mesh-tc-glass-elevated, rgba(255, 255, 255, 0.56));
@@ -391,7 +456,7 @@
             .mesh-task-row progress { width:100%; height:6px; accent-color:var(--mesh-tc-progress, #2563eb); }
             .mesh-task-actions { display:flex; gap:6px; margin-top:8px; flex-wrap:wrap; }
             #mesh-task-empty { padding:14px; margin:0; color:var(--mesh-tc-muted, #475569); }
-            #mesh-task-center #mesh-robot-panel, #mesh-task-center #mesh-ktp-panel {
+            #mesh-task-center #mesh-robot-panel, #mesh-task-center #mesh-ktp-panel, #mesh-task-center #speedmesh-mentor-panel {
                 position:static !important; inset:auto !important; transform:none !important; width:100% !important; max-width:100% !important;
                 margin:10px 0 !important; padding:11px !important;
                 border:1px solid var(--mesh-tc-glass-border, rgba(15, 23, 42, 0.1)) !important;
@@ -399,8 +464,8 @@
                 background:var(--mesh-tc-glass-elevated, rgba(255, 255, 255, 0.56)) !important;
                 color:var(--mesh-tc-text, #0f172a) !important; box-shadow:none !important; gap:10px !important; flex-wrap:wrap !important; transition:none !important;
             }
-            #mesh-task-center #mesh-robot-panel > div { margin-left:0 !important; max-width:100%; flex-wrap:wrap; }
-            #mesh-task-center #mesh-robot-panel button { padding:7px 10px !important; font-size:12px !important; }
+            #mesh-task-center #mesh-robot-panel > div, #mesh-task-center #speedmesh-mentor-panel > div { margin-left:0 !important; max-width:100%; flex-wrap:wrap; }
+            #mesh-task-center #mesh-robot-panel button, #mesh-task-center #speedmesh-mentor-panel button { padding:7px 10px !important; font-size:12px !important; }
             #mesh-task-center #mesh-robot-panel select { max-width:100%; }
         `;
         (document.head || document.documentElement).append(style);
@@ -408,14 +473,26 @@
         root.id = 'mesh-task-center';
         root.innerHTML = `<section id="mesh-task-drawer" aria-label="Центр задач" hidden>
             <div class="mesh-task-header"><strong>Центр задач</strong><button type="button" id="mesh-task-close" aria-label="Свернуть центр задач">×</button></div>
-            <div id="mesh-task-controls"></div><div id="mesh-task-list" aria-live="polite"></div>
-            <p id="mesh-task-empty">Здесь появятся текущие задачи и их результаты.</p>
-            <div class="mesh-task-header"><small>Задачи этой вкладки</small><button type="button" id="mesh-task-clear">Убрать завершённые</button></div>
-        </section><section id="mesh-ai-popover" aria-label="Центр задач MeshChrome Nano" hidden>
+            <div class="mesh-task-tabs" role="tablist">
+                <button type="button" id="mesh-tab-tasks" class="mesh-task-tab" role="tab" aria-selected="true">Задачи</button>
+                <button type="button" id="mesh-tab-history" class="mesh-task-tab" role="tab" aria-selected="false">История <span id="mesh-history-count" hidden>0</span></button>
+            </div>
+            <div id="mesh-tasks-panel">
+                <div id="mesh-task-controls"></div><div id="mesh-task-list" aria-live="polite"></div>
+                <p id="mesh-task-empty">Здесь появятся текущие задачи и их результаты.</p>
+                <div class="mesh-task-header"><small>Задачи этой вкладки</small><button type="button" id="mesh-task-clear">Убрать завершённые</button></div>
+            </div>
+            <div id="mesh-history-panel" hidden>
+                <div id="mesh-history-list" aria-live="polite"></div>
+                <p id="mesh-history-empty">История действий пока пуста.</p>
+                <div class="mesh-task-header"><small>Последние действия (до 100)</small><button type="button" id="mesh-history-clear">Очистить историю</button></div>
+            </div>
+        </section><section id="mesh-ai-popover" aria-label="Беседа с МЭШ" hidden>
             <div class="mesh-ai-pop-head">
-                <div class="mesh-ai-brand">MeshChrome <span class="mesh-ai-pill">Nano</span></div>
+                <div class="mesh-ai-brand">Беседа с МЭШ <span class="mesh-ai-pill">Nano</span></div>
                 <div class="mesh-ai-pop-actions">
                     <button type="button" id="mesh-ai-actions-toggle" class="mesh-ai-pop-mini-btn" hidden>Действия</button>
+                    <button type="button" id="mesh-ai-memory-btn" class="mesh-ai-pop-mini-btn" title="Локальная память Gemini Nano">Память</button>
                     <button type="button" id="mesh-ai-edit-btn" class="mesh-ai-pop-mini-btn">Настроить</button>
                     <button type="button" id="mesh-ai-pop-close" class="mesh-ai-pop-mini-btn" aria-label="Свернуть">×</button>
                 </div>
@@ -457,6 +534,17 @@
                     <button type="button" id="mesh-ai-char-cancel" class="mesh-ai-pop-mini-btn">Отмена</button>
                 </div>
             </div>
+            <div id="mesh-ai-memory-panel" class="mesh-ai-glass-card" hidden>
+                <div class="mesh-ai-editor-foot">
+                    <span style="font-size:11px;font-weight:600;">Память Gemini Nano</span>
+                    <button type="button" id="mesh-ai-memory-clear" class="mesh-ai-pop-mini-btn" hidden>Очистить всё</button>
+                </div>
+                <div id="mesh-ai-memory-list" class="mesh-ai-editor-list"></div>
+                <div style="display:flex;gap:5px;">
+                    <input type="text" id="mesh-ai-memory-input" class="mesh-ai-input-sm" style="flex:1;" maxlength="1000" placeholder="Запомнить правило или заметку...">
+                    <button type="button" id="mesh-ai-memory-add" class="mesh-ai-pop-mini-btn">Запомнить</button>
+                </div>
+            </div>
             <div id="mesh-ai-editor" class="mesh-ai-glass-card" hidden>
                 <div style="font-size:11px;font-weight:600;">Видимые кнопки и порядок</div>
                 <div id="mesh-ai-editor-list" class="mesh-ai-editor-list"></div>
@@ -476,13 +564,16 @@
                 <button type="button" id="mesh-ai-pop-copy" class="mesh-ai-pop-mini-btn">Копировать</button>
                 <button type="button" id="mesh-ai-pop-dl" class="mesh-ai-pop-mini-btn" hidden>Скачать .txt</button>
                 <button type="button" id="mesh-ai-pop-hw" class="mesh-ai-pop-mini-btn" hidden>Вставить в ДЗ</button>
+                <button type="button" class="mesh-ai-pop-mini-btn mesh-ai-rewrite-chip" data-rewrite="Сделай короче" hidden>Короче</button>
+                <button type="button" class="mesh-ai-pop-mini-btn mesh-ai-rewrite-chip" data-rewrite="Перепиши мягче" hidden>Мягче</button>
+                <button type="button" class="mesh-ai-pop-mini-btn mesh-ai-rewrite-chip" data-rewrite="Сделай официальнее" hidden>Официальнее</button>
                 <button type="button" id="mesh-ai-pop-clear" class="mesh-ai-pop-mini-btn" style="margin-left:auto;">Очистить</button>
             </div>
             <form class="mesh-ai-pop-form" id="mesh-ai-pop-form">
                 <input type="text" id="mesh-ai-pop-input" placeholder="Спросить или выставить оценки..." autocomplete="off">
                 <button type="submit" id="mesh-ai-pop-send" class="mesh-ai-pop-mini-btn" style="height:36px;padding:0 13px;border-radius:12px;">Отправить</button>
             </form>
-        </section><div class="mesh-dock-actions"><button type="button" id="mesh-task-launcher" class="mesh-dock-btn" aria-expanded="false" aria-controls="mesh-task-drawer">Задачи</button><button type="button" id="mesh-ai-launcher" class="mesh-dock-btn" aria-expanded="false" aria-controls="mesh-ai-popover">MeshChrome AI</button></div>`;
+        </section><div class="mesh-dock-actions"><button type="button" id="mesh-task-launcher" class="mesh-dock-btn" aria-expanded="false" aria-controls="mesh-task-drawer"><span id="mesh-task-label">Задачи</span><span id="mesh-task-badge" hidden></span></button><button type="button" id="mesh-ai-launcher" class="mesh-dock-btn" aria-expanded="false" aria-controls="mesh-ai-popover">Спросить</button></div>`;
         ensureBottomDock().append(root);
 
         launcher = root.querySelector('#mesh-task-launcher');
@@ -494,6 +585,12 @@
         const aiNanoGuideClose = root.querySelector('#mesh-ai-nano-guide-close');
         const aiQuickGrid = root.querySelector('#mesh-ai-quick-grid');
         const aiActionsToggle = root.querySelector('#mesh-ai-actions-toggle');
+        const aiMemoryBtn = root.querySelector('#mesh-ai-memory-btn');
+        const aiMemoryPanel = root.querySelector('#mesh-ai-memory-panel');
+        const aiMemoryList = root.querySelector('#mesh-ai-memory-list');
+        const aiMemoryInput = root.querySelector('#mesh-ai-memory-input');
+        const aiMemoryAdd = root.querySelector('#mesh-ai-memory-add');
+        const aiMemoryClear = root.querySelector('#mesh-ai-memory-clear');
         const aiEditBtn = root.querySelector('#mesh-ai-edit-btn');
         const aiEditor = root.querySelector('#mesh-ai-editor');
         const aiEditorList = root.querySelector('#mesh-ai-editor-list');
@@ -626,7 +723,7 @@
             return el;
         }
 
-        function renderCompactReply(text, kind = '', bubbleEl = null) {
+        function renderCompactReply(text, kind = '', bubbleEl = null, isNano = false) {
             const bridge = window.MeshChromeBridge;
             lastReplyKind = kind;
             const raw = String(text || '');
@@ -639,6 +736,9 @@
             if (aiReplyBar) aiReplyBar.hidden = !raw;
             if (aiDl) aiDl.hidden = !(kind === 'characteristic' || kind === 'memo');
             if (aiHw) aiHw.hidden = kind !== 'homework';
+            root.querySelectorAll('.mesh-ai-rewrite-chip').forEach(ch => {
+                ch.hidden = !isNano || !raw || isStatus;
+            });
             const target = bubbleEl && bubbleEl.isConnected ? bubbleEl : document.createElement('div');
             if (!target.isConnected) {
                 target.className = 'mesh-ai-chat-msg mesh-ai-chat-bot';
@@ -654,9 +754,10 @@
         }
 
         const SECTION_PRIORITIES = {
-            schedule: ['homework', 'summary', 'table'],
-            homework: ['homework', 'summary'],
-            ktp: ['homework', 'summary', 'table'],
+            journal: ['ask_next', 'borderline', 'absences', 'summary', 'risks', 'parent'],
+            schedule: ['schedule_today', 'homework', 'quiz', 'summary'],
+            homework: ['homework', 'quiz', 'summary'],
+            ktp: ['homework', 'quiz', 'summary', 'table'],
             curator: ['debtors', 'memo', 'max', 'characteristic']
         };
 
@@ -761,6 +862,88 @@
         }
         renderEditorListFn = renderEditorList;
 
+        function renderMemoryList() {
+            if (aiMemoryBtn) {
+                aiMemoryBtn.textContent = teacherMemories.length > 0 ? `Память (${teacherMemories.length})` : 'Память';
+            }
+            if (aiMemoryClear) aiMemoryClear.hidden = teacherMemories.length === 0;
+            if (!aiMemoryList) return;
+            aiMemoryList.innerHTML = '';
+            if (teacherMemories.length === 0) {
+                const emptyNote = document.createElement('div');
+                emptyNote.style.cssText = 'font-size:11px;color:var(--mesh-tc-muted, #475569);padding:4px 2px;';
+                emptyNote.textContent = 'Пока ничего не сохранено. Добавьте правило или заметку ниже.';
+                aiMemoryList.append(emptyNote);
+                return;
+            }
+            teacherMemories.forEach((mem) => {
+                const row = document.createElement('div');
+                row.className = 'mesh-ai-editor-row';
+                const txt = document.createElement('span');
+                txt.style.cssText = 'flex:1;min-width:0;font-size:11px;line-height:1.35;overflow-wrap:anywhere;cursor:pointer;';
+                txt.title = 'Нажмите ✎ или дважды кликните для редактирования';
+                txt.textContent = mem.text;
+
+                const editBtn = document.createElement('button');
+                editBtn.type = 'button';
+                editBtn.className = 'mesh-ai-icon-sm mesh-ai-memory-edit';
+                editBtn.textContent = '✎';
+                editBtn.title = 'Редактировать запись';
+
+                const del = document.createElement('button');
+                del.type = 'button';
+                del.className = 'mesh-ai-icon-sm';
+                del.textContent = '×';
+                del.title = 'Удалить из памяти';
+                del.onclick = () => {
+                    saveTeacherMemories(teacherMemories.filter(m => m.id !== mem.id));
+                    if (compactNanoSession) { try { compactNanoSession.destroy(); } catch {} compactNanoSession = null; }
+                };
+
+                const startInlineEdit = () => {
+                    row.innerHTML = '';
+                    const inp = document.createElement('input');
+                    inp.type = 'text';
+                    inp.maxLength = 1000;
+                    inp.value = mem.text;
+                    const saveBtn = document.createElement('button');
+                    saveBtn.type = 'button';
+                    saveBtn.className = 'mesh-ai-icon-sm mesh-ai-memory-save';
+                    saveBtn.textContent = '✓';
+                    saveBtn.title = 'Сохранить';
+                    const cancelBtn = document.createElement('button');
+                    cancelBtn.type = 'button';
+                    cancelBtn.className = 'mesh-ai-icon-sm';
+                    cancelBtn.textContent = '×';
+                    cancelBtn.title = 'Отмена';
+                    const commitEdit = () => {
+                        const nextText = (inp.value || '').trim().slice(0, 1000);
+                        if (!nextText) { renderMemoryList(); return; }
+                        const bridge = window.MeshChromeBridge;
+                        const nextList = bridge?.upsertMemory
+                            ? bridge.upsertMemory(teacherMemories, nextText, { id: mem.id }).list
+                            : teacherMemories.map(m => (m.id === mem.id ? { ...m, text: nextText, updatedAt: Date.now() } : m));
+                        saveTeacherMemories(nextList);
+                        if (compactNanoSession) { try { compactNanoSession.destroy(); } catch {} compactNanoSession = null; }
+                    };
+                    saveBtn.onclick = commitEdit;
+                    cancelBtn.onclick = () => renderMemoryList();
+                    inp.addEventListener('keydown', (e) => {
+                        if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); commitEdit(); }
+                        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); renderMemoryList(); }
+                    });
+                    row.append(inp, saveBtn, cancelBtn);
+                    inp.focus();
+                };
+                editBtn.onclick = startInlineEdit;
+                txt.ondblclick = startInlineEdit;
+
+                row.append(txt, editBtn, del);
+                aiMemoryList.append(row);
+            });
+        }
+        renderMemoryListFn = renderMemoryList;
+
         function setQuickActionsVisible(visible) {
             if (aiQuickGrid) aiQuickGrid.hidden = !visible;
             if (aiActionsToggle) aiActionsToggle.hidden = visible;
@@ -831,7 +1014,7 @@
                         : await compactNanoSession.prompt(finalPrompt);
                 }
                 const cleaned = bridge?.cleanNanoResponse ? bridge.cleanNanoResponse(replyText) : String(replyText || '').trim();
-                renderCompactReply(cleaned || 'Пустой ответ от Gemini Nano.', replyKind, botBubble);
+                renderCompactReply(cleaned || 'Пустой ответ от Gemini Nano.', replyKind, botBubble, true);
             } catch (err) {
                 if (err?.name === 'AbortError') {
                     const partial = (botBubble?.textContent || '').trim();
@@ -853,6 +1036,8 @@
             if (!bridge) return;
             aiEditor.hidden = true;
             aiEditBtn.classList.remove('active');
+            if (aiMemoryPanel) aiMemoryPanel.hidden = true;
+            if (aiMemoryBtn) aiMemoryBtn.classList.remove('active');
             const activeData = refreshStudentsSelect() || bridge.extractPageContext();
             const selectedStudent = aiStudentSelect?.value || '';
             if (selectedStudent) compactLastStudent = selectedStudent;
@@ -864,6 +1049,22 @@
             }
             aiCharPanel.hidden = true;
 
+            if (action.kind === 'ask_next' && typeof bridge.buildAskPriorityReport === 'function') {
+                renderCompactReply(bridge.buildAskPriorityReport(activeData));
+                return;
+            }
+            if (action.kind === 'borderline' && typeof bridge.buildBorderlineReport === 'function') {
+                renderCompactReply(bridge.buildBorderlineReport(activeData));
+                return;
+            }
+            if (action.kind === 'absences' && typeof bridge.buildAbsencesReport === 'function') {
+                renderCompactReply(bridge.buildAbsencesReport(activeData));
+                return;
+            }
+            if (action.kind === 'schedule_today' && typeof bridge.buildTodayScheduleReport === 'function') {
+                renderCompactReply(bridge.buildTodayScheduleReport(activeData));
+                return;
+            }
             if (action.kind === 'audit') {
                 if (!activeData?.students?.length) {
                     renderCompactReply('Аудит доступен на вкладке с открытым журналом МЭШ.');
@@ -894,14 +1095,15 @@
                 return;
             }
             if (action.kind === 'custom') {
-                const prompt = bridge.buildFreeQuestionPrompt(action.prompt, activeData, { curatorGroups });
+                const prompt = bridge.buildFreeQuestionPrompt(action.prompt, activeData, { curatorGroups, memories: teacherMemories });
                 await runNanoPrompt(prompt, '');
                 return;
             }
             const prompt = bridge.buildPresetPrompt(action.id, activeData, {
                 compact: true,
                 studentName: selectedStudent,
-                curatorGroups
+                curatorGroups,
+                memories: teacherMemories
             });
             await runNanoPrompt(prompt, action.id === 'homework' ? 'homework' : '');
         }
@@ -976,6 +1178,8 @@
             aiCharPanel.hidden = true;
             aiEditor.hidden = true;
             aiEditBtn.classList.remove('active');
+            if (aiMemoryPanel) aiMemoryPanel.hidden = true;
+            if (aiMemoryBtn) aiMemoryBtn.classList.remove('active');
             appendUserBubble(question);
             const bridge = window.MeshChromeBridge;
             if (bridge?.parseMemoryCommand) {
@@ -983,16 +1187,36 @@
                 if (memCmd) {
                     if (memCmd.action === 'list') {
                         if (teacherMemories.length === 0) {
-                            renderCompactReply('### Память Gemini Nano\nПока ничего не сохранено. Напишите, например: **«Запомни: тон писем родителям — мягкий и деловой»**.\n\nУправлять памятью можно в меню расширения -> «Инструменты».');
+                            renderCompactReply('### Память Gemini Nano\nПока ничего не сохранено. Напишите, например: **«Запомни: тон писем родителям — мягкий и деловой»** или нажмите кнопку **Память** сверху.');
                         } else {
-                            renderCompactReply('### Память Gemini Nano (' + teacherMemories.length + ')\n' + teacherMemories.map((m, i) => `${i + 1}. ${m.text}`).join('\n') + '\n\nРедактировать или удалить записи можно в меню расширения -> «Инструменты».');
+                            renderCompactReply('### Память Gemini Nano (' + teacherMemories.length + ')\n' + teacherMemories.map((m, i) => `${i + 1}. ${m.text}`).join('\n'));
                         }
                         return;
                     }
-                    if (memCmd.action === 'add') {
-                        saveTeacherMemories(teacherMemories.concat([{ id: 'mem_' + Date.now(), text: memCmd.text, createdAt: Date.now() }]));
+                    if (memCmd.action === 'recall') {
+                        const hits = typeof bridge.searchMemories === 'function'
+                            ? bridge.searchMemories(teacherMemories, memCmd.query)
+                            : teacherMemories.filter(m => m.text.toLowerCase().includes(memCmd.query.toLowerCase()));
+                        renderCompactReply(hits.length > 0
+                            ? `### Найдено в памяти по «${memCmd.query}» (${hits.length})\n` + hits.map((m, i) => `${i + 1}. ${m.text}`).join('\n')
+                            : `В памяти нет записей про «${memCmd.query}».`);
+                        return;
+                    }
+                    if (memCmd.action === 'clear') {
+                        saveTeacherMemories([]);
                         if (compactNanoSession) { try { compactNanoSession.destroy(); } catch {} compactNanoSession = null; }
-                        renderCompactReply(`### Запомнил\n- ${memCmd.text}\n\nЗапись сохранена локально. Посмотреть все записи можно в меню расширения -> «Инструменты».`);
+                        renderCompactReply('### Память очищена\nВсе сохранённые заметки и правила удалены.');
+                        return;
+                    }
+                    if (memCmd.action === 'add') {
+                        const res = typeof bridge.upsertMemory === 'function'
+                            ? bridge.upsertMemory(teacherMemories, memCmd.text)
+                            : { list: teacherMemories.concat([{ id: 'mem_' + Date.now(), text: memCmd.text, createdAt: Date.now() }]), replaced: false, previousText: '', item: { text: memCmd.text } };
+                        saveTeacherMemories(res.list);
+                        if (compactNanoSession) { try { compactNanoSession.destroy(); } catch {} compactNanoSession = null; }
+                        renderCompactReply(res.replaced
+                            ? `### Обновил в памяти\n- Было: ~~${res.previousText}~~\n- Стало: ${res.item.text}`
+                            : `### Запомнил\n- ${res.item.text}\n\nЗапись сохранена локально.`);
                         return;
                     }
                     if (memCmd.action === 'remove') {
@@ -1155,8 +1379,8 @@
                 ? bridge.buildDebtorsRegistry(localStore.meshMentorLastSummary || null)
                 : null;
             const finalPrompt = ['table', 'summary', 'risks', 'homework', 'parent', 'dynamics', 'characteristic', 'memo', 'quiz', 'feedback'].includes(intent)
-                ? bridge.buildPresetPrompt(intent, activeData, { compact: true, curatorGroups, studentName: focusedStudent, debtorsRegistry })
-                : bridge.buildFreeQuestionPrompt(lookupQuestion, activeData, { curatorGroups });
+                ? bridge.buildPresetPrompt(intent, activeData, { compact: true, curatorGroups, studentName: focusedStudent, debtorsRegistry, memories: teacherMemories })
+                : bridge.buildFreeQuestionPrompt(lookupQuestion, activeData, { curatorGroups, memories: teacherMemories });
             await runNanoPrompt(finalPrompt, intent);
         }
 
@@ -1185,6 +1409,49 @@
             };
         }
 
+        // Memory panel handlers
+        if (aiMemoryBtn && aiMemoryPanel) {
+            aiMemoryBtn.onclick = () => {
+                const willOpen = aiMemoryPanel.hidden;
+                aiMemoryPanel.hidden = !willOpen;
+                aiMemoryBtn.classList.toggle('active', willOpen);
+                if (willOpen) {
+                    aiEditor.hidden = true;
+                    aiEditBtn.classList.remove('active');
+                    aiCharPanel.hidden = true;
+                    renderMemoryList();
+                    setTimeout(() => aiMemoryInput?.focus(), 20);
+                }
+            };
+        }
+        if (aiMemoryAdd && aiMemoryInput) {
+            const addInlineMemory = () => {
+                const text = (aiMemoryInput.value || '').trim().slice(0, 1000);
+                if (!text) return;
+                aiMemoryInput.value = '';
+                const bridge = window.MeshChromeBridge;
+                const nextList = bridge?.upsertMemory
+                    ? bridge.upsertMemory(teacherMemories, text).list
+                    : teacherMemories.concat([{ id: 'mem_' + Date.now(), text, createdAt: Date.now() }]);
+                saveTeacherMemories(nextList);
+                if (compactNanoSession) { try { compactNanoSession.destroy(); } catch {} compactNanoSession = null; }
+            };
+            aiMemoryAdd.onclick = addInlineMemory;
+            aiMemoryInput.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    addInlineMemory();
+                }
+            });
+        }
+        if (aiMemoryClear) {
+            aiMemoryClear.onclick = () => {
+                saveTeacherMemories([]);
+                if (compactNanoSession) { try { compactNanoSession.destroy(); } catch {} compactNanoSession = null; }
+            };
+        }
+
         // Editor handlers
         aiEditBtn.onclick = () => {
             const willOpen = aiEditor.hidden;
@@ -1192,6 +1459,8 @@
             aiEditBtn.classList.toggle('active', willOpen);
             if (willOpen) {
                 aiCharPanel.hidden = true;
+                if (aiMemoryPanel) aiMemoryPanel.hidden = true;
+                if (aiMemoryBtn) aiMemoryBtn.classList.remove('active');
                 setQuickActionsVisible(true);
                 renderEditorList();
             }
@@ -1272,6 +1541,12 @@
         if (aiNanoGuideClose && aiNanoGuide) {
             aiNanoGuideClose.onclick = () => { aiNanoGuide.hidden = true; };
         }
+        root.querySelectorAll('.mesh-ai-rewrite-chip').forEach(btn => {
+            btn.onclick = () => {
+                const cmd = btn.dataset.rewrite;
+                if (cmd) runCompactQuestion(cmd);
+            };
+        });
         root.querySelectorAll('.mesh-ai-copy-flag').forEach(btn => {
             btn.onclick = () => {
                 const val = btn.dataset.copy;
@@ -1330,6 +1605,38 @@
         list = root.querySelector('#mesh-task-list');
         controls = root.querySelector('#mesh-task-controls');
         empty = root.querySelector('#mesh-task-empty');
+        tasksPanelEl = root.querySelector('#mesh-tasks-panel');
+        historyPanelEl = root.querySelector('#mesh-history-panel');
+        historyListEl = root.querySelector('#mesh-history-list');
+        historyEmptyEl = root.querySelector('#mesh-history-empty');
+        historyCountEl = root.querySelector('#mesh-history-count');
+        tabTasksBtn = root.querySelector('#mesh-tab-tasks');
+        tabHistoryBtn = root.querySelector('#mesh-tab-history');
+        const setDrawerTab = (tab) => {
+            activeDrawerTab = tab === 'history' ? 'history' : 'tasks';
+            tabTasksBtn.setAttribute('aria-selected', String(activeDrawerTab === 'tasks'));
+            tabHistoryBtn.setAttribute('aria-selected', String(activeDrawerTab === 'history'));
+            tasksPanelEl.hidden = activeDrawerTab !== 'tasks';
+            historyPanelEl.hidden = activeDrawerTab !== 'history';
+        };
+        tabTasksBtn.onclick = () => setDrawerTab('tasks');
+        tabHistoryBtn.onclick = () => setDrawerTab('history');
+        root.querySelector('#mesh-history-clear').onclick = () => {
+            historyEntries = [];
+            historyUndoCallbacks.clear();
+            saveHistoryToStorage();
+            renderHistory();
+        };
+        loadHistoryFromStorage();
+        renderHistory();
+        if (controls && typeof MutationObserver === 'function') {
+            new MutationObserver(() => refresh()).observe(controls, {
+                childList: true,
+                subtree: true,
+                attributes: true,
+                attributeFilter: ['style', 'hidden']
+            });
+        }
         launcher.onclick = () => setOpen(drawer.hidden);
         root.querySelector('#mesh-task-close').onclick = () => { setOpen(false); launcher.focus(); };
         root.querySelector('#mesh-task-clear').onclick = () => {
@@ -1346,6 +1653,32 @@
 
         renderQuickGrid();
         loadAiConfig();
+
+        if (typeof chrome !== 'undefined' && chrome.storage?.onChanged?.addListener) {
+            chrome.storage.onChanged.addListener((changes, area) => {
+                if (area !== 'local') return;
+                const bridge = window.MeshChromeBridge;
+                if (changes[MEMORY_KEY]) {
+                    teacherMemories = bridge?.normalizeMemories
+                        ? bridge.normalizeMemories(changes[MEMORY_KEY].newValue)
+                        : (Array.isArray(changes[MEMORY_KEY].newValue) ? changes[MEMORY_KEY].newValue : []);
+                    renderMemoryList();
+                    if (compactNanoSession) { try { compactNanoSession.destroy(); } catch {} compactNanoSession = null; }
+                }
+                if (changes[AI_ACTIONS_KEY]) {
+                    aiActions = normalizeAiActions(changes[AI_ACTIONS_KEY].newValue);
+                    renderQuickGrid();
+                    renderEditorList();
+                }
+                if (changes[CURATOR_KEY]) {
+                    curatorGroups = bridge?.normalizeCuratorGroups
+                        ? bridge.normalizeCuratorGroups(changes[CURATOR_KEY].newValue || [])
+                        : (Array.isArray(changes[CURATOR_KEY].newValue) ? changes[CURATOR_KEY].newValue : []);
+                    renderEditorList();
+                    if (compactNanoSession) { try { compactNanoSession.destroy(); } catch {} compactNanoSession = null; }
+                }
+            });
+        }
 
         // Тихое автосохранение открытого журнала в локальную базу знаний для поиска с других страниц (например, Расписания)
         document.addEventListener('SpeedmeshDOMReady', () => {
@@ -1385,11 +1718,38 @@
         }
     }
 
+    function countAvailableControls() {
+        if (!controls) return 0;
+        let count = 0;
+        for (const el of Array.from(controls.children)) {
+            if (el.hidden || el.style?.display === 'none' || el.style?.visibility === 'hidden') continue;
+            if (typeof window !== 'undefined' && window.getComputedStyle) {
+                try {
+                    const cs = window.getComputedStyle(el);
+                    if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+                } catch {}
+            }
+            count++;
+        }
+        return count;
+    }
+
     function refresh() {
         ensureUI();
         const running = [...tasks.values()].filter(active).length;
         const errors = [...tasks.values()].filter(task => task.status === 'error').length;
-        launcher.textContent = running ? `Задачи · ${running} в работе` : errors ? `Задачи · ошибок: ${errors}` : 'Задачи';
+        const labelEl = launcher.querySelector('#mesh-task-label');
+        const labelText = running ? `Задачи · ${running} в работе` : errors ? `Задачи · ошибок: ${errors}` : 'Задачи';
+        if (labelEl) labelEl.textContent = labelText;
+        else launcher.textContent = labelText;
+
+        const badgeEl = launcher.querySelector('#mesh-task-badge');
+        const available = countAvailableControls();
+        if (badgeEl) {
+            badgeEl.hidden = available === 0;
+            badgeEl.textContent = available > 0 ? '+' : '';
+        }
+        launcher.title = available > 0 ? `Доступно действий в этом разделе: ${available}` : '';
         empty.hidden = tasks.size > 0;
     }
 
@@ -1408,15 +1768,144 @@
         refresh();
     }
 
+    function loadHistoryFromStorage() {
+        try {
+            const raw = window.sessionStorage?.getItem(HISTORY_STORAGE_KEY);
+            if (!raw) return;
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) {
+                historyEntries = parsed.slice(0, HISTORY_LIMIT).map(item => ({
+                    id: String(item.id || `h_${++historySequence}`),
+                    type: String(item.type || 'action'),
+                    label: String(item.label || ''),
+                    detail: String(item.detail || ''),
+                    meta: item.meta && typeof item.meta === 'object' ? item.meta : {},
+                    time: Number(item.time) || Date.now(),
+                    undone: !!item.undone
+                }));
+            }
+        } catch {}
+    }
+
+    function saveHistoryToStorage() {
+        try {
+            const serializable = historyEntries.slice(0, HISTORY_LIMIT).map(e => ({
+                id: e.id, type: e.type, label: e.label, detail: e.detail, meta: e.meta, time: e.time, undone: !!e.undone
+            }));
+            window.sessionStorage?.setItem(HISTORY_STORAGE_KEY, JSON.stringify(serializable));
+        } catch {}
+    }
+
+    function formatHistoryTime(ts) {
+        try {
+            const d = new Date(ts);
+            return d.toTimeString().slice(0, 8);
+        } catch { return ''; }
+    }
+
+    function renderHistory() {
+        if (!historyListEl || !historyEmptyEl) return;
+        if (historyCountEl) {
+            historyCountEl.textContent = String(historyEntries.length);
+            historyCountEl.hidden = historyEntries.length === 0;
+        }
+        historyEmptyEl.hidden = historyEntries.length > 0;
+        historyListEl.innerHTML = '';
+        historyEntries.forEach(entry => {
+            const row = document.createElement('div');
+            row.className = 'mesh-history-row';
+            row.dataset.historyId = entry.id;
+            row.dataset.undone = String(!!entry.undone);
+
+            const info = document.createElement('div');
+            info.className = 'mesh-history-info';
+            const titleEl = document.createElement('div');
+            titleEl.className = 'mesh-history-title';
+            titleEl.textContent = entry.label;
+            const metaEl = document.createElement('div');
+            metaEl.className = 'mesh-history-meta';
+            metaEl.textContent = [entry.detail, formatHistoryTime(entry.time)].filter(Boolean).join(' · ');
+            info.append(titleEl, metaEl);
+            row.append(info);
+
+            const hasCb = historyUndoCallbacks.has(entry.id) || (typeof fallbackUndoHandler === 'function' && entry.meta && Object.keys(entry.meta).length > 0);
+            if (entry.undone || hasCb) {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'mesh-history-undo';
+                btn.textContent = entry.undone ? 'Отменено' : 'Отменить';
+                btn.disabled = !!entry.undone;
+                btn.onclick = async () => {
+                    if (entry.undone || btn.disabled) return;
+                    btn.disabled = true;
+                    btn.textContent = '…';
+                    try {
+                        const cb = historyUndoCallbacks.get(entry.id);
+                        const ok = cb ? await cb() : (fallbackUndoHandler ? await fallbackUndoHandler(entry) : false);
+                        if (ok) {
+                            entry.undone = true;
+                            saveHistoryToStorage();
+                            renderHistory();
+                        } else {
+                            btn.disabled = false;
+                            btn.textContent = 'Отменить';
+                        }
+                    } catch {
+                        btn.disabled = false;
+                        btn.textContent = 'Отменить';
+                    }
+                };
+                row.append(btn);
+            }
+            historyListEl.append(row);
+        });
+    }
+
     window.MeshTasks = {
         open() { setOpen(true); },
         close() { setOpen(false); },
+        recordAction({ type = 'action', label = '', detail = '', meta = {}, undo = null } = {}) {
+            ensureUI();
+            const id = `h_${Date.now()}_${++historySequence}`;
+            const entry = {
+                id,
+                type: String(type || 'action'),
+                label: String(label || ''),
+                detail: String(detail || ''),
+                meta: meta && typeof meta === 'object' ? { ...meta } : {},
+                time: Date.now(),
+                undone: false
+            };
+            historyEntries.unshift(entry);
+            if (historyEntries.length > HISTORY_LIMIT) {
+                const removed = historyEntries.splice(HISTORY_LIMIT);
+                removed.forEach(r => historyUndoCallbacks.delete(r.id));
+            }
+            if (typeof undo === 'function') historyUndoCallbacks.set(id, undo);
+            saveHistoryToStorage();
+            renderHistory();
+            return id;
+        },
+        getHistory() {
+            return historyEntries.map(e => ({ ...e, meta: { ...e.meta } }));
+        },
+        clearHistory() {
+            historyEntries = [];
+            historyUndoCallbacks.clear();
+            saveHistoryToStorage();
+            renderHistory();
+        },
+        setHistoryUndoHandler(fn) {
+            fallbackUndoHandler = typeof fn === 'function' ? fn : null;
+            renderHistory();
+        },
         getAiActionsConfig() { return aiActions.map(a => ({ ...a })); },
         saveAiActionsConfig(next) { return saveAiConfig(next); },
         resetAiActionsConfig() { return saveAiConfig(cloneDefaultActions()); },
         attachPanel(panel) {
             ensureUI();
             if (panel && panel.parentElement !== controls) controls.append(panel);
+            refresh();
         },
         registerControl(id, element) {
             ensureUI();
@@ -1428,6 +1917,7 @@
         },
         unregisterControl(id) {
             controls?.querySelector(`[data-mesh-task-control="${id}"]`)?.remove();
+            refresh();
         },
         start({ title, total = 0, message = '', cancellable = false, onCancel } = {}) {
             ensureUI();
