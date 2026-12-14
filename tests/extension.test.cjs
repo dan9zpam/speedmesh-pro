@@ -599,6 +599,96 @@ test('action history tab renders entries and undoes both grade_add and grade_del
     assert.equal(updatedRows[1].dataset.undone, 'true');
 });
 
+test('itog column (internalMark and header-based) submits marks without weight, supports PKM delete and undo restore', async t => {
+    const s = setup(t, 'https://school.mos.ru/spo/teacher/study-process/journal/my/100');
+    const calls = [];
+    s.w.fetch = async (url, opts = {}) => {
+        const method = opts.method || 'GET';
+        calls.push({ method, url, body: opts.body ? JSON.parse(opts.body) : null });
+        if (method === 'POST' && url.includes('/internal_marks')) return { ok: true, json: async () => ({ id: 9101 }) };
+        if (method === 'POST' && url.includes('/marks')) return { ok: true, json: async () => ({ id: 9102 }) };
+        if (method === 'DELETE') return { ok: true, json: async () => ({}) };
+        return { ok: false, status: 404, json: async () => ({}) };
+    };
+    s.w.document.body.innerHTML = `
+        <table>
+            <thead>
+                <tr>
+                    <th>Список студентов</th>
+                    <th id="th-itog1">итог 1</th>
+                    <th id="th-itog2">итог 2</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><span>Кузнецов Кирилл</span></td>
+                    <td id="td-itog1"><div data-test-id="markCell-50_133410_internalMark" data-disabled-by="NOT_DISABLED"></div></td>
+                    <td id="td-itog2"><div data-test-id="markCell-50_999_10" data-disabled-by="NOT_DISABLED"></div></td>
+                </tr>
+            </tbody>
+        </table>`;
+    const rect = (left, width) => () => ({ left, right: left + width, width, top: 0, bottom: 30, height: 30 });
+    s.w.document.getElementById('th-itog1').getBoundingClientRect = rect(150, 40);
+    s.w.document.getElementById('td-itog1').getBoundingClientRect = rect(150, 40);
+    s.w.document.getElementById('th-itog2').getBoundingClientRect = rect(200, 40);
+    s.w.document.getElementById('td-itog2').getBoundingClientRect = rect(200, 40);
+
+    s.w.sessionStorage.setItem('MESH_AUTH_HEADERS', JSON.stringify({
+        'X-Mes-RoleId': '30', 'x-mes-hostid': '1', 'aid': '14', 'Authorization': 'Bearer tok', 'Profile-Id': '3551141'
+    }));
+    s.w.sessionStorage.setItem('MESH_JOURNAL_GROUP_INFO_100', JSON.stringify({
+        id: 100, subject_id: 40575464, parent_subject_id: null, knowledge_field_id: 36192120, academic_year_id: 14
+    }));
+
+    s.load('task_center.js');
+    s.load('content.js');
+    s.w.eval('runCoreLogic()');
+
+    // Verify both itog cells got phantom '+' triggers (not blocked by isTotalColumn)
+    assert.ok(s.w.document.querySelector('#td-itog1 .mesh-phantom-grade'));
+    assert.ok(s.w.document.querySelector('#td-itog2 .mesh-phantom-grade'));
+
+    s.w.document.querySelector('#td-itog1 [data-test-id]').dataset.robotTargetGrade = '5';
+    s.w.document.querySelector('#td-itog2 [data-test-id]').dataset.robotTargetGrade = '4';
+    const pending = s.w.eval('startSmartMatrixAPI(false)');
+    await s.flush(4); s.tick(20);
+    await s.flush(4); s.tick(20);
+    await pending;
+
+    const internalPost = calls.find(c => c.method === 'POST' && c.url.includes('/internal_marks'));
+    assert.ok(internalPost);
+    assert.equal(internalPost.body.value, 5);
+    assert.equal(internalPost.body.attestation_period_id, 133410);
+    assert.equal(internalPost.body.grade_system_type, 'five');
+    assert.equal('weight' in internalPost.body, false);
+
+    const regularPost = calls.find(c => c.method === 'POST' && c.url.endsWith('/marks'));
+    assert.ok(regularPost);
+    assert.equal(regularPost.body.weight, 1);
+
+    const b1 = s.w.document.querySelector('#td-itog1 .api-success-badge');
+    const b2 = s.w.document.querySelector('#td-itog2 .api-success-badge');
+    assert.equal(b1?.querySelector('sub'), null);
+    assert.equal(b2?.querySelector('sub'), null);
+
+    // PKM delete on internalMark cell -> DELETE /internal_marks/9101
+    b1.dispatchEvent(new s.w.MouseEvent('contextmenu', { button: 2, bubbles: true, cancelable: true }));
+    await s.flush(2);
+    s.w.document.getElementById('mesh-del-confirm-ok').click();
+    await s.flush(3);
+    s.tick(700);
+    assert.ok(calls.some(c => c.method === 'DELETE' && /\/internal_marks\/9101$/.test(c.url)));
+
+    // Undo in History restores via POST /internal_marks
+    s.w.MeshTasks.open();
+    s.w.document.getElementById('mesh-tab-history').click();
+    const firstRow = s.w.document.querySelector('.mesh-history-row');
+    firstRow.querySelector('.mesh-history-undo').click();
+    await s.flush(3);
+    assert.equal(calls.filter(c => c.method === 'POST' && c.url.includes('/internal_marks')).length, 2);
+    assert.equal(s.w.document.querySelector('.mesh-history-row').dataset.undone, 'true');
+});
+
 test('grades report progress in the center and stop after a requested cancellation', async t => {
     const s = setup(t); s.load('task_center.js'); s.load('content.js'); s.tick(50); gradeCells(s.w, 2);
     let finishRequest, calls = 0;

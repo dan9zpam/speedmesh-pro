@@ -30,6 +30,78 @@ function getMarkCellAttr(el) {
     if (!node) return null;
     return node.getAttribute('data-test-component') || node.getAttribute('data-test-id') || null;
 }
+function isInternalMarkAttr(attr) {
+    return Boolean(attr && /_internalMark\b/i.test(attr));
+}
+function isItogCell(cell) {
+    if (!cell) return false;
+    const attr = getMarkCellAttr(cell);
+    if (isInternalMarkAttr(attr)) return true;
+    const td = cell.closest?.('td, [role="gridcell"]') || cell;
+    const rect = td.getBoundingClientRect?.();
+    if (!rect || rect.width === 0) return false;
+    const cx = rect.left + rect.width / 2;
+    const cache = window.currentHeaderCache || [];
+    const cached = cache.find(h => cx >= h.left && cx <= h.right);
+    if (cached && /итог/i.test(cached.text) && !/ср\.?\s*балл/i.test(cached.text)) return true;
+    const ths = Array.from(document.querySelectorAll('thead th, thead [role="columnheader"]'));
+    return ths.some(th => {
+        const r = th.getBoundingClientRect?.();
+        if (!r || r.width === 0 || cx < r.left || cx > r.right) return false;
+        const t = (th.textContent || '').trim();
+        return /итог/i.test(t) && !/ср\.?\s*балл/i.test(t);
+    });
+}
+function getCurrentJournalGroupId() {
+    const m = String(location?.pathname || '').match(/\/journal\/[^/]+\/(\d+)/);
+    return m ? m[1] : null;
+}
+async function getCurrentJournalGroupInfo() {
+    const groupId = getCurrentJournalGroupId();
+    if (!groupId) return null;
+    try {
+        const cached = window.sessionStorage.getItem(`MESH_JOURNAL_GROUP_INFO_${groupId}`);
+        if (cached) return JSON.parse(cached);
+    } catch {}
+    try {
+        const groups = JSON.parse(window.sessionStorage.getItem('MESH_MENTOR_GROUPS') || '[]');
+        const found = Array.isArray(groups) ? groups.find(g => String(g.id) === String(groupId)) : null;
+        if (found) {
+            const info = {
+                id: found.id,
+                subject_id: found.subject_id ?? null,
+                parent_subject_id: found.parent_subject_id ?? null,
+                knowledge_field_id: found.knowledge_field_id ?? null,
+                academic_year_id: found.academic_year_id ?? null
+            };
+            try { window.sessionStorage.setItem(`MESH_JOURNAL_GROUP_INFO_${groupId}`, JSON.stringify(info)); } catch {}
+            return info;
+        }
+    } catch {}
+    const { aupd_token, profile_id } = getMeshAuthHeaders();
+    if (!aupd_token || !profile_id) return null;
+    try {
+        const res = await fetch(`https://school.mos.ru/api/profeducation/plan/teacher/v1/groups?group_ids=${encodeURIComponent(groupId)}&with_periods_schedule_id=true`, {
+            headers: buildMeshRequestHeaders(),
+            credentials: 'include'
+        });
+        if (!res.ok) return null;
+        const data = await res.json();
+        const g = Array.isArray(data) ? data[0] : (data?.payload?.[0] || data?.items?.[0] || data);
+        if (g && g.id) {
+            const info = {
+                id: g.id,
+                subject_id: g.subject_id ?? null,
+                parent_subject_id: g.parent_subject_id ?? null,
+                knowledge_field_id: g.knowledge_field_id ?? null,
+                academic_year_id: g.academic_year_id ?? null
+            };
+            try { window.sessionStorage.setItem(`MESH_JOURNAL_GROUP_INFO_${groupId}`, JSON.stringify(info)); } catch {}
+            return info;
+        }
+    } catch {}
+    return null;
+}
 
 let initInterval = setInterval(() => {
     if (document.body) {
@@ -355,43 +427,59 @@ function confirmDeleteGrade({ studentName = '', gradeText = '' } = {}) {
 }
 
 async function resolveMarkIdForCell(studentId, lessonId, cell) {
+    const attr = getMarkCellAttr(cell);
+    const isInternal = isInternalMarkAttr(attr);
     const key = `${studentId}_${lessonId}`;
+    const storageKey = isInternal ? 'MESH_INTERNAL_MARKS_MAP' : 'MESH_MARKS_MAP';
     try {
-        const map = JSON.parse(window.sessionStorage.getItem('MESH_MARKS_MAP') || '{}');
-        if (map[key]) return { markId: map[key], mapKey: key };
+        const map = JSON.parse(window.sessionStorage.getItem(storageKey) || '{}');
+        if (map[key]) return { markId: map[key], mapKey: key, isInternalMark: isInternal };
     } catch {}
     const fromStack = undoHistoryStack.slice().reverse().find(item => item.cell === cell);
-    if (fromStack?.id) return { markId: fromStack.id, mapKey: key };
+    if (fromStack?.id) return { markId: fromStack.id, mapKey: key, isInternalMark: isInternal };
 
     const { aupd_token, profile_id } = getMeshAuthHeaders();
-    if (!aupd_token || !profile_id) return { markId: null, mapKey: key };
+    if (!aupd_token || !profile_id) return { markId: null, mapKey: key, isInternalMark: isInternal };
     try {
-        const res = await fetch(`https://school.mos.ru/api/profeducation/core/teacher/v1/marks?student_profile_id=${encodeURIComponent(studentId)}&schedule_lesson_id=${encodeURIComponent(lessonId)}`, {
+        let url = '';
+        if (isInternal) {
+            const groupId = getCurrentJournalGroupId();
+            if (!groupId) return { markId: null, mapKey: key, isInternalMark: true };
+            url = `https://school.mos.ru/api/profeducation/core/teacher/v1/internal_marks?group_ids=${encodeURIComponent(groupId)}&per_page=300&page=1&attestation_period_ids=${encodeURIComponent(lessonId)}`;
+        } else {
+            url = `https://school.mos.ru/api/profeducation/core/teacher/v1/marks?student_profile_id=${encodeURIComponent(studentId)}&schedule_lesson_id=${encodeURIComponent(lessonId)}`;
+        }
+        const res = await fetch(url, {
             headers: buildMeshRequestHeaders(),
             credentials: 'include'
         });
-        if (!res.ok) return { markId: null, mapKey: key };
+        if (!res.ok) return { markId: null, mapKey: key, isInternalMark: isInternal };
         const data = await res.json();
         const items = Array.isArray(data) ? data : (data?.items || data?.marks || data?.payload || (data?.id ? [data] : []));
-        const last = items[items.length - 1];
+        const matched = isInternal
+            ? items.filter(m => String(m?.student_profile_id) === String(studentId))
+            : items;
+        const last = matched[matched.length - 1];
         if (last?.id) {
             try {
-                const map = JSON.parse(window.sessionStorage.getItem('MESH_MARKS_MAP') || '{}');
+                const map = JSON.parse(window.sessionStorage.getItem(storageKey) || '{}');
                 map[key] = last.id;
-                window.sessionStorage.setItem('MESH_MARKS_MAP', JSON.stringify(map));
+                window.sessionStorage.setItem(storageKey, JSON.stringify(map));
             } catch {}
-            return { markId: last.id, mapKey: key };
+            return { markId: last.id, mapKey: key, isInternalMark: isInternal };
         }
     } catch {}
-    return { markId: null, mapKey: key };
+    return { markId: null, mapKey: key, isInternalMark: isInternal };
 }
 
 function extractCellGradeMeta(cell, td) {
     const attr = getMarkCellAttr(cell) || '';
+    const isInternalMark = isInternalMarkAttr(attr);
+    const itog = isInternalMark || isItogCell(cell);
     const parts = attr.replace('markCell-', '').split('_');
     const studentId = parseInt(parts[0], 10) || 0;
     const lessonId = parseInt(parts[1], 10) || 0;
-    const controlFormId = parts[2] && parts[2] !== 'null' && parts[2] !== 'undefined' ? parseInt(parts[2], 10) : null;
+    const controlFormId = !isInternalMark && parts[2] && parts[2] !== 'null' && parts[2] !== 'undefined' ? parseInt(parts[2], 10) : null;
     const row = (td || cell)?.closest?.('tr, [role="row"]');
     const studentName = (row?.children?.[0]?.textContent || '').trim().replace(/^\d+\s*\.?\s*/, '');
     const spans = Array.from(cell?.querySelectorAll?.('span:not(.mesh-phantom-grade)') || []).filter(s => s.style?.display !== 'none');
@@ -400,7 +488,7 @@ function extractCellGradeMeta(cell, td) {
     if (spans.length > 0) {
         const gMatch = (spans[0].textContent || '').trim().match(/[2-5]/);
         if (gMatch) grade = gMatch[0];
-        if (spans.length >= 2) {
+        if (!itog && spans.length >= 2) {
             const wMatch = (spans[1].textContent || '').trim().match(/^[1-5]$/);
             if (wMatch) weight = parseInt(wMatch[0], 10);
         }
@@ -411,10 +499,11 @@ function extractCellGradeMeta(cell, td) {
         const m = txt.match(/([2-5])([1-5])?/);
         if (m) {
             grade = m[1];
-            if (m[2]) weight = parseInt(m[2], 10);
+            if (!itog && m[2]) weight = parseInt(m[2], 10);
         }
     }
-    return { studentId, lessonId, controlFormId, studentName, grade, weight };
+    if (itog) weight = 1;
+    return { studentId, lessonId, controlFormId, studentName, grade, weight, isInternalMark };
 }
 
 async function restoreDeletedGrade(meta, cellHint = null) {
@@ -424,6 +513,69 @@ async function restoreDeletedGrade(meta, cellHint = null) {
         showToast('Ошибка авторизации. Обновите страницу.');
         return false;
     }
+
+    const headers = buildMeshRequestHeaders();
+    headers['Content-Type'] = 'application/json';
+
+    if (meta.isInternalMark) {
+        try {
+            const groupInfo = await getCurrentJournalGroupInfo();
+            const payload = {
+                student_profile_id: Number(meta.studentId),
+                attestation_period_id: Number(meta.lessonId),
+                subject_id: groupInfo?.subject_id ?? null,
+                parent_subject_id: groupInfo?.parent_subject_id ?? null,
+                knowledge_field_id: groupInfo?.knowledge_field_id ?? null,
+                value: Number(meta.grade),
+                attested: true,
+                grade_system_type: 'five',
+                academic_year_id: Number(groupInfo?.academic_year_id || headers.aid || 14),
+                academic_debt: false,
+                is_good_reason: false
+            };
+            const res = await fetch('https://school.mos.ru/api/profeducation/core/teacher/v1/internal_marks', {
+                method: 'POST',
+                headers,
+                credentials: 'include',
+                body: JSON.stringify(payload)
+            });
+            if (res.ok) {
+                let newId = null;
+                try {
+                    const data = await res.json();
+                    newId = data?.id || (Array.isArray(data) && data[0]?.id) || null;
+                } catch {}
+                if (newId) {
+                    try {
+                        const map = JSON.parse(window.sessionStorage.getItem('MESH_INTERNAL_MARKS_MAP') || '{}');
+                        map[`${meta.studentId}_${meta.lessonId}`] = newId;
+                        window.sessionStorage.setItem('MESH_INTERNAL_MARKS_MAP', JSON.stringify(map));
+                    } catch {}
+                }
+                const targetCell = (cellHint && cellHint.isConnected ? cellHint : null) ||
+                    document.querySelector(`[data-test-id^="markCell-${meta.studentId}_${meta.lessonId}"], [data-test-component^="markCell-${meta.studentId}_${meta.lessonId}"]`);
+                if (targetCell) {
+                    const hiddenChildren = Array.from(targetCell.children).filter(c => !c.classList.contains('mesh-phantom-grade') && c.style.display === 'none');
+                    if (hiddenChildren.length > 0) {
+                        hiddenChildren.forEach(c => { c.style.display = ''; });
+                    } else {
+                        if (window.getComputedStyle(targetCell).position === 'static') targetCell.style.position = 'relative';
+                        const badge = document.createElement('div');
+                        badge.className = 'api-success-badge';
+                        badge.textContent = String(meta.grade);
+                        targetCell.appendChild(badge);
+                    }
+                }
+                runCoreLogic();
+                highlightLowGradeCountStudents();
+                showToast('Итоговая оценка восстановлена');
+                return true;
+            }
+        } catch {}
+        showToast('Не удалось восстановить итоговую оценку');
+        return false;
+    }
+
     let localDb = { grade_system_ids: [], control_forms: [] };
     try { const stored = window.sessionStorage.getItem('MESH_GLOBAL_DB'); if (stored) localDb = JSON.parse(stored); } catch {}
     const cfs = [];
@@ -432,9 +584,6 @@ async function restoreDeletedGrade(meta, cellHint = null) {
     if (cfs.length === 0) cfs.push(null);
     const gsIds = [...new Set([meta.gradeSystemId, ...(localDb.grade_system_ids || []), 50365, 35133, 40166].filter(Boolean))];
     const weight = Number(meta.weight) > 0 ? Number(meta.weight) : 1;
-
-    const headers = buildMeshRequestHeaders();
-    headers['Content-Type'] = 'application/json';
 
     for (const cf of cfs) {
         for (const gs of gsIds) {
@@ -496,12 +645,15 @@ async function restoreDeletedGrade(meta, cellHint = null) {
     return false;
 }
 
-async function executeUndoDelete(markId, visualElement, cell, { skipConfirm = false, studentName = '', gradeText = '', mapKey = '', recordHistory = true, silent = false, meta = null } = {}) {
+async function executeUndoDelete(markId, visualElement, cell, { skipConfirm = false, studentName = '', gradeText = '', mapKey = '', recordHistory = true, silent = false, meta = null, isInternalMark = null } = {}) {
     if (!skipConfirm) {
         const ok = await confirmDeleteGrade({ studentName, gradeText });
         if (!ok) return false;
     }
     const capturedMeta = meta || (cell ? extractCellGradeMeta(cell) : null);
+    const internalMark = typeof isInternalMark === 'boolean'
+        ? isInternalMark
+        : !!(capturedMeta?.isInternalMark || isInternalMarkAttr(getMarkCellAttr(cell)));
     let originalHTML = visualElement.innerHTML; let originalBg = visualElement.style.background;
     visualElement.innerHTML = "⏳"; visualElement.style.background = "#f39c12"; visualElement.style.color = "white";
 
@@ -512,8 +664,13 @@ async function executeUndoDelete(markId, visualElement, cell, { skipConfirm = fa
         return false;
     }
 
+    const endpoint = internalMark
+        ? `https://school.mos.ru/api/profeducation/core/teacher/v1/internal_marks/${markId}`
+        : `https://school.mos.ru/api/profeducation/core/teacher/v1/marks/${markId}`;
+    const mapStorageKey = internalMark ? 'MESH_INTERNAL_MARKS_MAP' : 'MESH_MARKS_MAP';
+
     try {
-        const res = await fetch(`https://school.mos.ru/api/profeducation/core/teacher/v1/marks/${markId}`, {
+        const res = await fetch(endpoint, {
             method: "DELETE",
             headers: buildMeshRequestHeaders(),
             credentials: 'include'
@@ -523,17 +680,17 @@ async function executeUndoDelete(markId, visualElement, cell, { skipConfirm = fa
             undoHistoryStack = undoHistoryStack.filter(item => item.id !== markId);
             if (mapKey) {
                 try {
-                    const map = JSON.parse(window.sessionStorage.getItem('MESH_MARKS_MAP') || '{}');
+                    const map = JSON.parse(window.sessionStorage.getItem(mapStorageKey) || '{}');
                     delete map[mapKey];
-                    window.sessionStorage.setItem('MESH_MARKS_MAP', JSON.stringify(map));
+                    window.sessionStorage.setItem(mapStorageKey, JSON.stringify(map));
                 } catch {}
             }
             if (recordHistory) {
-                const actionMeta = { ...(capturedMeta || {}), markId };
+                const actionMeta = { ...(capturedMeta || {}), markId, isInternalMark: internalMark };
                 const canRestore = !!(actionMeta.studentId && actionMeta.lessonId && actionMeta.grade);
                 window.MeshTasks?.recordAction?.({
                     type: 'grade_delete',
-                    label: `Удалена ${gradeText || actionMeta.grade || '?'}`,
+                    label: `Удалена ${gradeText || actionMeta.grade || '?'}${internalMark ? ' (итог)' : ''}`,
                     detail: studentName || actionMeta.studentName || '',
                     meta: actionMeta,
                     undo: canRestore ? async () => restoreDeletedGrade(actionMeta, cell) : null
@@ -598,7 +755,8 @@ window.MeshTasks?.setHistoryUndoHandler?.(async (entry) => {
         return executeUndoDelete(entry.meta.markId, visual, targetCell, {
             skipConfirm: true,
             mapKey: entry.meta.studentId && entry.meta.lessonId ? `${entry.meta.studentId}_${entry.meta.lessonId}` : '',
-            recordHistory: false
+            recordHistory: false,
+            isInternalMark: !!entry.meta.isInternalMark
         });
     }
     if (entry.type === 'grade_delete') {
@@ -959,7 +1117,8 @@ function findDateColumnHeaders() {
     document.querySelectorAll('th, [role="columnheader"], [class*="HeaderCell"], [data-test-component*="header"]').forEach(cell => {
         const rect = cell.getBoundingClientRect();
         if (rect.width === 0) return;
-        if (/\d{1,2}/.test(cell.textContent) && !/итог|ср|тем/i.test(cell.textContent)) results.push(cell);
+        const txt = (cell.textContent || '').trim();
+        if ((/\d{1,2}/.test(txt) || /итог/i.test(txt)) && !/ср\.?\s*балл|по\s+теме|^ср\.?$/i.test(txt)) results.push(cell);
     });
     return results;
 }
@@ -1007,6 +1166,9 @@ function applyColumnPicker() {
 }
 
 function isTotalColumn(td) {
+    let inner = findMarkCellNode(td);
+    if (isInternalMarkAttr(getMarkCellAttr(inner || td))) return false;
+    if (inner && inner.getAttribute('data-disabled-by') === 'NOT_DISABLED') return false;
     let cache = window.currentHeaderCache || [];
     let tdRect = td.getBoundingClientRect();
     if (tdRect.width === 0) return false;
@@ -1014,7 +1176,7 @@ function isTotalColumn(td) {
     let matchedHeader = cache.find(h => tdCenter >= h.left && tdCenter <= h.right);
     if (matchedHeader) {
         let txt = matchedHeader.text;
-        if (txt.includes('итог') || txt.includes('ср. балл') || txt.includes('по теме') || txt.includes('ср.') || txt === 'ср') {
+        if (txt.includes('ср. балл') || txt.includes('по теме') || txt.includes('ср.') || txt === 'ср') {
             return true;
         }
     }
@@ -1476,65 +1638,111 @@ async function startSmartMatrixAPI(isAutoResume = false) {
         if (attr) {
             let parts = attr.replace('markCell-', '').split('_');
             const studentId = parseInt(parts[0], 10); const lessonId = parseInt(parts[1], 10);
-            let domCfId = parts[2] !== "null" && parts[2] !== "undefined" ? parseInt(parts[2], 10) : null;
+            const isInternal = isInternalMarkAttr(attr);
+            const isItog = isInternal || isItogCell(cell);
+            let domCfId = !isInternal && parts[2] !== "null" && parts[2] !== "undefined" ? parseInt(parts[2], 10) : null;
 
-            let cfs = []; 
-            let currentWeightToUse = selectedWeight;
-            if (isAutoResume === true && typeof pendingToSave !== 'undefined') {
+            let currentWeightToUse = isItog ? 1 : selectedWeight;
+            if (!isItog && isAutoResume === true && typeof pendingToSave !== 'undefined') {
                 let savedEntry = pendingToSave.find(p => p.attr === attr);
                 if (savedEntry && savedEntry.weight) currentWeightToUse = savedEntry.weight;
             }
 
-            // ПРИОРИТЕТ 1: Точно известная форма контроля для выбранного веса
-            if (currentWeightToUse === 2 && stolenWeight2CfId) cfs.push(stolenWeight2CfId);
-            if (currentWeightToUse === 1 && stolenWeight1CfId) cfs.push(stolenWeight1CfId);
-            
-            // ПРИОРИТЕТ 2: Дефолтная форма, привязанная к ячейке (если не добавлена ранее)
-            if (domCfId && !cfs.includes(domCfId)) cfs.push(domCfId);
-            
-            // ПРИОРИТЕТ 3: Все остальные формы на странице
-            Array.from(allPageCfIds).forEach(id => { if (!cfs.includes(id)) cfs.push(id); });
-            if (localDb.control_forms) { [...localDb.control_forms].reverse().forEach(cf => { if (!cfs.includes(cf)) cfs.push(cf); }); }
-            
-            // ПРИОРИТЕТ 4: null (иногда МЭШ сам назначает)
-            if (currentWeightToUse === 1 && !cfs.includes(null)) cfs.push(null); 
-
-            let gsIds = [...new Set([...localDb.grade_system_ids, 50365, 35133, 40166])]; 
-            if (winningGsId !== null) gsIds = [winningGsId, ...gsIds.filter(id => id !== winningGsId)];
-
-            let combosToTry = [];
-            for (let cf of cfs) { for (let gs of gsIds) combosToTry.push({ w: currentWeightToUse, gs: gs, c: cf }); } 
-
             let success = false; let lastErrTxt = ""; let returnedMarkId = null; let winningCfId = null;
 
-            for (let combo of combosToTry) {
-                if (meshAbortProcess || location.href !== operationRoute) break;
+            if (isInternal) {
                 try {
+                    const groupInfo = await getCurrentJournalGroupInfo();
                     const reqHeaders = new Headers(meshStolenHeaders);
                     reqHeaders.set('Accept', 'application/json');
                     reqHeaders.set('Content-Type', 'application/json');
                     reqHeaders.set('Authorization', `Bearer ${aupd_token}`);
                     reqHeaders.set('Profile-Id', profile_id);
                     reqHeaders.set('x-mes-subsystem', 'journalw');
-                    const payload = { "comment": "", "is_exam": false, "is_criterion": false, "is_point": false, "point_date": "", "schedule_lesson_id": lessonId, "student_profile_id": studentId, "teacher_id": parseInt(profile_id, 10), "control_form_id": combo.c, "weight": combo.w, "theme_frame_integration_id": null, "course_lesson_topic_id": null, "grade_origins": [{"grade_origin": gradeStr, "grade_system_id": combo.gs}], "grade_system_type": false };
-                    const res = await fetch("https://school.mos.ru/api/profeducation/core/teacher/v1/marks", { method: "POST", headers: reqHeaders, body: JSON.stringify(payload), signal: AbortSignal.timeout(30000) });
-                    if (res.ok) { 
-                        success = true; winningGsId = combo.gs; winningCfId = combo.c;
+                    const payload = {
+                        student_profile_id: studentId,
+                        attestation_period_id: lessonId,
+                        subject_id: groupInfo?.subject_id ?? null,
+                        parent_subject_id: groupInfo?.parent_subject_id ?? null,
+                        knowledge_field_id: groupInfo?.knowledge_field_id ?? null,
+                        value: Number(gradeStr),
+                        attested: true,
+                        grade_system_type: 'five',
+                        academic_year_id: Number(groupInfo?.academic_year_id || meshStolenHeaders?.aid || 14),
+                        academic_debt: false,
+                        is_good_reason: false
+                    };
+                    const res = await fetch("https://school.mos.ru/api/profeducation/core/teacher/v1/internal_marks", {
+                        method: "POST",
+                        headers: reqHeaders,
+                        credentials: 'include',
+                        body: JSON.stringify(payload),
+                        signal: AbortSignal.timeout(30000)
+                    });
+                    if (res.ok) {
+                        success = true;
                         try { const resData = await res.json(); returnedMarkId = resData.id || (Array.isArray(resData) && resData[0] ? resData[0].id : null); } catch(e) {}
-                        break;
-                    } else { 
-                        lastErrTxt = await res.text(); 
+                    } else {
+                        lastErrTxt = await res.text();
                         if (res.status === 401 || res.status === 403 || res.status === 429 || res.status >= 500) {
-                            // Retrying a POST after reload can duplicate marks and loop forever.
                             meshAbortProcess = true;
-                            break;
                         }
                     }
-                } catch (e) { 
-                    lastErrTxt = e.message; 
-                    // The server may have accepted the mark before the connection failed.
+                } catch (e) {
+                    lastErrTxt = e.message;
                     meshAbortProcess = true;
-                    break;
+                }
+            } else {
+                let cfs = [];
+                // ПРИОРИТЕТ 1: Точно известная форма контроля для выбранного веса
+                if (currentWeightToUse === 2 && stolenWeight2CfId) cfs.push(stolenWeight2CfId);
+                if (currentWeightToUse === 1 && stolenWeight1CfId) cfs.push(stolenWeight1CfId);
+                
+                // ПРИОРИТЕТ 2: Дефолтная форма, привязанная к ячейке (если не добавлена ранее)
+                if (domCfId && !cfs.includes(domCfId)) cfs.push(domCfId);
+                
+                // ПРИОРИТЕТ 3: Все остальные формы на странице
+                Array.from(allPageCfIds).forEach(id => { if (!cfs.includes(id)) cfs.push(id); });
+                if (localDb.control_forms) { [...localDb.control_forms].reverse().forEach(cf => { if (!cfs.includes(cf)) cfs.push(cf); }); }
+                
+                // ПРИОРИТЕТ 4: null (иногда МЭШ сам назначает)
+                if (currentWeightToUse === 1 && !cfs.includes(null)) cfs.push(null); 
+
+                let gsIds = [...new Set([...localDb.grade_system_ids, 50365, 35133, 40166])]; 
+                if (winningGsId !== null) gsIds = [winningGsId, ...gsIds.filter(id => id !== winningGsId)];
+
+                let combosToTry = [];
+                for (let cf of cfs) { for (let gs of gsIds) combosToTry.push({ w: currentWeightToUse, gs: gs, c: cf }); } 
+
+                for (let combo of combosToTry) {
+                    if (meshAbortProcess || location.href !== operationRoute) break;
+                    try {
+                        const reqHeaders = new Headers(meshStolenHeaders);
+                        reqHeaders.set('Accept', 'application/json');
+                        reqHeaders.set('Content-Type', 'application/json');
+                        reqHeaders.set('Authorization', `Bearer ${aupd_token}`);
+                        reqHeaders.set('Profile-Id', profile_id);
+                        reqHeaders.set('x-mes-subsystem', 'journalw');
+                        const payload = { "comment": "", "is_exam": false, "is_criterion": false, "is_point": false, "point_date": "", "schedule_lesson_id": lessonId, "student_profile_id": studentId, "teacher_id": parseInt(profile_id, 10), "control_form_id": combo.c, "weight": combo.w, "theme_frame_integration_id": null, "course_lesson_topic_id": null, "grade_origins": [{"grade_origin": gradeStr, "grade_system_id": combo.gs}], "grade_system_type": false };
+                        const res = await fetch("https://school.mos.ru/api/profeducation/core/teacher/v1/marks", { method: "POST", headers: reqHeaders, body: JSON.stringify(payload), signal: AbortSignal.timeout(30000) });
+                        if (res.ok) { 
+                            success = true; winningGsId = combo.gs; winningCfId = combo.c;
+                            try { const resData = await res.json(); returnedMarkId = resData.id || (Array.isArray(resData) && resData[0] ? resData[0].id : null); } catch(e) {}
+                            break;
+                        } else { 
+                            lastErrTxt = await res.text(); 
+                            if (res.status === 401 || res.status === 403 || res.status === 429 || res.status >= 500) {
+                                // Retrying a POST after reload can duplicate marks and loop forever.
+                                meshAbortProcess = true;
+                                break;
+                            }
+                        }
+                    } catch (e) { 
+                        lastErrTxt = e.message; 
+                        // The server may have accepted the mark before the connection failed.
+                        meshAbortProcess = true;
+                        break;
+                    }
                 }
             }
 
@@ -1546,7 +1754,7 @@ async function startSmartMatrixAPI(isAutoResume = false) {
                 } catch(e) {}
                 let badge = document.createElement('div'); 
                 badge.className = 'api-success-badge'; 
-                badge.innerHTML = currentWeightToUse > 1 ? `${gradeStr}<sub>${currentWeightToUse}</sub>` : `${gradeStr}`;
+                badge.innerHTML = (!isItog && currentWeightToUse > 1) ? `${gradeStr}<sub>${currentWeightToUse}</sub>` : `${gradeStr}`;
                 
                 if (window.getComputedStyle(cell).position === 'static') cell.style.position = 'relative';
                 
@@ -1554,23 +1762,24 @@ async function startSmartMatrixAPI(isAutoResume = false) {
                 
                 const row = cell.closest('tr, [role="row"]');
                 const studentName = (row?.children?.[0]?.textContent || '').trim().replace(/^\d+\s*\.?\s*/, '');
+                const mapStorageKey = isInternal ? 'MESH_INTERNAL_MARKS_MAP' : 'MESH_MARKS_MAP';
                 if (returnedMarkId) {
                     try {
-                        const map = JSON.parse(window.sessionStorage.getItem('MESH_MARKS_MAP') || '{}');
+                        const map = JSON.parse(window.sessionStorage.getItem(mapStorageKey) || '{}');
                         map[`${studentId}_${lessonId}`] = returnedMarkId;
-                        window.sessionStorage.setItem('MESH_MARKS_MAP', JSON.stringify(map));
+                        window.sessionStorage.setItem(mapStorageKey, JSON.stringify(map));
                     } catch {}
                     badge.title = "Выставлено в МЭШ. Кликните для отмены"; 
                     badge.style.cursor = "pointer";
-                    badge.onclick = (e) => { e.preventDefault(); e.stopPropagation(); executeUndoDelete(returnedMarkId, badge, cell, { studentName, gradeText: gradeStr, mapKey: `${studentId}_${lessonId}` }); };
+                    badge.onclick = (e) => { e.preventDefault(); e.stopPropagation(); executeUndoDelete(returnedMarkId, badge, cell, { studentName, gradeText: gradeStr, mapKey: `${studentId}_${lessonId}`, isInternalMark: isInternal }); };
                     undoHistoryStack.push({ id: returnedMarkId, badge: badge, cell: cell });
                 }
                 window.MeshTasks?.recordAction?.({
                     type: 'grade_add',
-                    label: `Выставлена ${gradeStr}${currentWeightToUse > 1 ? ' (вес ' + currentWeightToUse + ')' : ''}`,
+                    label: `Выставлена ${gradeStr}${isItog ? ' (итог)' : currentWeightToUse > 1 ? ' (вес ' + currentWeightToUse + ')' : ''}`,
                     detail: studentName,
-                    meta: { markId: returnedMarkId, studentId, lessonId, grade: gradeStr, weight: currentWeightToUse, controlFormId: winningCfId, gradeSystemId: winningGsId, studentName },
-                    undo: returnedMarkId ? async () => executeUndoDelete(returnedMarkId, badge, cell, { skipConfirm: true, mapKey: `${studentId}_${lessonId}`, recordHistory: false }) : null
+                    meta: { markId: returnedMarkId, studentId, lessonId, grade: gradeStr, weight: currentWeightToUse, controlFormId: winningCfId, gradeSystemId: winningGsId, studentName, isInternalMark: isInternal },
+                    undo: returnedMarkId ? async () => executeUndoDelete(returnedMarkId, badge, cell, { skipConfirm: true, mapKey: `${studentId}_${lessonId}`, recordHistory: false, isInternalMark: isInternal }) : null
                 });
                 
                 cell.appendChild(badge);

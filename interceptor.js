@@ -31,7 +31,19 @@
             try {
                 const clone = response.clone();
                 clone.json().then(data => {
-                    let groups = Array.isArray(data) ? data : (data.items || data.data || []);
+                    let groups = Array.isArray(data) ? data : (data.items || data.data || data.payload || []);
+                    if (groups.length === 1 && groups[0].id) {
+                        const g = groups[0];
+                        try {
+                            window.sessionStorage.setItem(`MESH_JOURNAL_GROUP_INFO_${g.id}`, JSON.stringify({
+                                id: g.id,
+                                subject_id: g.subject_id ?? null,
+                                parent_subject_id: g.parent_subject_id ?? null,
+                                knowledge_field_id: g.knowledge_field_id ?? null,
+                                academic_year_id: g.academic_year_id ?? null
+                            }));
+                        } catch {}
+                    }
                     if (groups.length > 0 && groups[0].id) {
                         let existing = [];
                         try { existing = JSON.parse(window.sessionStorage.getItem('MESH_MENTOR_GROUPS') || '[]'); } catch(e){}
@@ -41,6 +53,28 @@
                     }
                 }).catch(()=>{});
             } catch(e) {}
+        }
+
+        if (url.includes('/api/profeducation/core/teacher/v1/internal_marks') && response.ok) {
+            try {
+                const method = String(args[1]?.method || 'GET').toUpperCase();
+                if (method === 'GET' || method === 'POST') {
+                    const clone = response.clone();
+                    clone.json().then(data => {
+                        const items = Array.isArray(data) ? data : (data?.items || data?.payload || (data?.id ? [data] : []));
+                        if (!items.length) return;
+                        const map = JSON.parse(window.sessionStorage.getItem('MESH_INTERNAL_MARKS_MAP') || '{}');
+                        let updated = false;
+                        items.forEach(m => {
+                            if (m && m.id && m.student_profile_id && m.attestation_period_id) {
+                                map[`${m.student_profile_id}_${m.attestation_period_id}`] = m.id;
+                                updated = true;
+                            }
+                        });
+                        if (updated) window.sessionStorage.setItem('MESH_INTERNAL_MARKS_MAP', JSON.stringify(map));
+                    }).catch(() => {});
+                }
+            } catch {}
         }
 
         if (url.includes('/api/profeducation/core/teacher/v1/attendances')) {
