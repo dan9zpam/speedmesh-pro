@@ -744,6 +744,7 @@ function removePhantomsAndPanel() {
     document.querySelectorAll('[data-robot-target-grade]').forEach(el => el.removeAttribute('data-robot-target-grade'));
     exitBatchDeleteMode();
     let p = document.getElementById('mesh-robot-panel'); if (p) p.remove();
+    clearDockGradeBar();
     isColumnPickerActive = false;
 }
 
@@ -1422,12 +1423,126 @@ function bindReloadButtons(panel) {
     });
 }
 
+function clearDockGradeBar() {
+    if (window.MeshTasks?.setDockQuickPanel) {
+        window.MeshTasks.setDockQuickPanel(null);
+    } else {
+        document.getElementById('mesh-dock-grade-bar')?.remove();
+    }
+}
+
+function syncDockGradeBar(count) {
+    if (isRobotActive || (count === 0 && !isColumnPickerActive && !isBatchDeleteMode)) {
+        clearDockGradeBar();
+        return;
+    }
+
+    let bar = document.getElementById('mesh-dock-grade-bar');
+    if (!bar) {
+        bar = document.createElement('div');
+        bar.id = 'mesh-dock-grade-bar';
+    }
+    window.MeshTasks?.setDockQuickPanel?.(bar);
+
+    if (isColumnPickerActive) {
+        bar.dataset.mode = 'column-picker';
+        bar.innerHTML = `
+            <span class="mesh-dock-grade-label">Выбор столбцов</span>
+            <button type="button" id="mesh-dock-cp-apply" class="mesh-dock-primary">Применить</button>
+            <button type="button" id="mesh-dock-cp-cancel" class="mesh-dock-danger">Отмена</button>
+        `;
+        bar.querySelector('#mesh-dock-cp-apply').onclick = applyColumnPicker;
+        bar.querySelector('#mesh-dock-cp-cancel').onclick = cancelColumnPicker;
+        return;
+    }
+
+    if (isBatchDeleteMode) {
+        bar.dataset.mode = 'batch-delete';
+        bar.innerHTML = `
+            <button type="button" id="mesh-dock-del-run" class="mesh-dock-danger" ${batchDeleteSelected.size === 0 ? 'disabled' : ''}>Удалить (${batchDeleteSelected.size})</button>
+            <button type="button" id="mesh-dock-del-clear">Сбросить</button>
+            <button type="button" id="mesh-dock-del-exit">Готово</button>
+        `;
+        bar.querySelector('#mesh-dock-del-run').onclick = runBatchDelete;
+        bar.querySelector('#mesh-dock-del-clear').onclick = () => {
+            batchDeleteSelected.forEach(c => c.classList?.remove('mesh-batch-del-selected'));
+            batchDeleteSelected.clear();
+            drawRobotPanel(0);
+        };
+        bar.querySelector('#mesh-dock-del-exit').onclick = () => {
+            exitBatchDeleteMode();
+            drawRobotPanel(0);
+        };
+        return;
+    }
+
+    const panelWeight = document.getElementById('mesh-global-weight');
+    if (bar.dataset.mode === 'grades' && bar.querySelector('#mesh-dock-grade-count')) {
+        bar.querySelector('#mesh-dock-grade-count').textContent = String(count);
+        const dockGradeSel = bar.querySelector('#mesh-dock-grade-select');
+        if (dockGradeSel) dockGradeSel.value = globalGradeMode;
+        const dockWeightSel = bar.querySelector('#mesh-dock-weight-select');
+        if (dockWeightSel && panelWeight) dockWeightSel.value = panelWeight.value;
+        return;
+    }
+
+    const initialWeight = panelWeight ? panelWeight.value : '2';
+    bar.dataset.mode = 'grades';
+    bar.innerHTML = `
+        <span id="mesh-dock-grade-count" class="mesh-dock-grade-badge" title="Выбрано оценок">${count}</span>
+        <button type="button" id="mesh-dock-send-btn" class="mesh-dock-primary">Отправить в МЭШ</button>
+        <select id="mesh-dock-grade-select" title="Оценка для всех выделенных">
+            <option value="AUTO">Средний</option>
+            <option value="5">Всем 5</option>
+            <option value="4">Всем 4</option>
+            <option value="3">Всем 3</option>
+            <option value="2">Всем 2</option>
+        </select>
+        <select id="mesh-dock-weight-select" title="Вес оценки">
+            <option value="2">Вес 2</option>
+            <option value="1">Вес 1</option>
+        </select>
+        <span class="mesh-dock-sep" aria-hidden="true"></span>
+        <button type="button" id="mesh-dock-cp-btn" title="Выбрать столбцы">Столбцы</button>
+        <button type="button" id="mesh-dock-del-btn" title="Удалить оценки">Удалить</button>
+        <button type="button" id="mesh-dock-reset-btn" class="mesh-dock-danger" title="Сбросить выделенные оценки">Сброс</button>
+    `;
+
+    const dockGradeSel = bar.querySelector('#mesh-dock-grade-select');
+    const dockWeightSel = bar.querySelector('#mesh-dock-weight-select');
+    dockGradeSel.value = globalGradeMode;
+    dockWeightSel.value = initialWeight;
+
+    bar.querySelector('#mesh-dock-send-btn').onclick = startSmartMatrixAPI;
+    dockGradeSel.onchange = (e) => {
+        globalGradeMode = e.target.value;
+        const panelGrade = document.getElementById('mesh-global-grade');
+        if (panelGrade) panelGrade.value = globalGradeMode;
+        updateGlobalGrades();
+    };
+    dockWeightSel.onchange = (e) => {
+        const wEl = document.getElementById('mesh-global-weight');
+        if (wEl) wEl.value = e.target.value;
+    };
+    bar.querySelector('#mesh-dock-cp-btn').onclick = startColumnPicker;
+    bar.querySelector('#mesh-dock-del-btn').onclick = () => {
+        isBatchDeleteMode = true;
+        batchDeleteSelected.clear();
+        drawRobotPanel(0);
+    };
+    bar.querySelector('#mesh-dock-reset-btn').onclick = () => {
+        document.querySelectorAll('.mesh-phantom-grade').forEach(ph => {
+            ph.dataset.active = 'false';
+            updatePhantomVisuals(ph, ph.parentElement);
+        });
+        runCoreLogic();
+    };
+}
+
 function drawRobotPanel(count) {
     let p = document.getElementById('mesh-robot-panel');
     if (!p) { p = document.createElement('div'); p.id = 'mesh-robot-panel'; document.body.appendChild(p); window.MeshTasks?.attachPanel(p); }
-    const previousCount = Number(p.dataset.selectionCount) || 0;
     p.dataset.selectionCount = count;
-    if (count > 0 && previousCount === 0) window.MeshTasks?.open();
     p.style.display = 'flex';
 
     const reloadBtnHtml = `
@@ -1447,6 +1562,7 @@ function drawRobotPanel(count) {
         document.getElementById('mesh-cp-apply').onclick = applyColumnPicker; 
         document.getElementById('mesh-cp-cancel').onclick = cancelColumnPicker; 
         bindReloadButtons(p);
+        syncDockGradeBar(count);
         return;
     }
 
@@ -1471,6 +1587,7 @@ function drawRobotPanel(count) {
             exitBatchDeleteMode();
             drawRobotPanel(0);
         };
+        syncDockGradeBar(count);
         return;
     }
 
@@ -1495,11 +1612,13 @@ function drawRobotPanel(count) {
         const chartBtn = document.getElementById('mesh-panel-chart-btn');
         if (chartBtn) chartBtn.onclick = showPerformanceChartModal;
         bindReloadButtons(p);
+        syncDockGradeBar(count);
     } else {
         // Если панель УЖЕ отрисована для count > 0, просто обновляем цифру!
         let countEl = document.getElementById('mesh-robot-count');
         if (countEl && document.getElementById('mesh-global-grade')) {
             countEl.innerText = count;
+            syncDockGradeBar(count);
             return; // НЕ ПЕРЕРИСОВЫВАЕМ ИНТЕРФЕЙС, ИНАЧЕ ЗАКРОЕТСЯ ВЫПАДАЮЩЕЕ МЕНЮ
         }
 
@@ -1523,9 +1642,19 @@ function drawRobotPanel(count) {
         `;
         document.getElementById('mesh-cp-start').onclick = startColumnPicker;
         document.getElementById('mesh-reset-btn').onclick = () => { document.querySelectorAll('.mesh-phantom-grade').forEach(ph => { ph.dataset.active = 'false'; updatePhantomVisuals(ph, ph.parentElement); }); runCoreLogic(); };
-        document.getElementById('mesh-global-grade').onchange = (e) => { globalGradeMode = e.target.value; updateGlobalGrades(); };
+        document.getElementById('mesh-global-grade').onchange = (e) => {
+            globalGradeMode = e.target.value;
+            const dockGrade = document.getElementById('mesh-dock-grade-select');
+            if (dockGrade) dockGrade.value = globalGradeMode;
+            updateGlobalGrades();
+        };
+        document.getElementById('mesh-global-weight').onchange = (e) => {
+            const dockWeight = document.getElementById('mesh-dock-weight-select');
+            if (dockWeight) dockWeight.value = e.target.value;
+        };
         document.getElementById('mesh-robot-btn').onclick = startSmartMatrixAPI;
         bindReloadButtons(p);
+        syncDockGradeBar(count);
     }
 }
 
@@ -1554,6 +1683,7 @@ async function startSmartMatrixAPI(isAutoResume = false) {
     meshAbortProcess = false;
     const task = window.MeshTasks?.start({ title: 'Выставление оценок', total: cells.length, onCancel: () => { meshAbortProcess = true; } });
     if (task) document.getElementById('mesh-robot-panel')?.remove();
+    clearDockGradeBar();
     try {
 
     let pendingToSave = cells.map(c => {
@@ -1890,7 +2020,7 @@ async function runBatchDelete() {
 document.addEventListener('mousedown', (e) => {
     if (e.button !== 0) return;
     if (isBatchDeleteMode && !isRobotActive && location.pathname.includes('/journal')) {
-        if (e.target.closest('#mesh-task-center, #mesh-robot-panel, #mesh-delete-confirm-modal')) return;
+        if (e.target.closest('#mesh-task-center, #mesh-robot-panel, #mesh-delete-confirm-modal, #mesh-dock-grade-bar')) return;
         const td = e.target.closest('td, [role="gridcell"]');
         if (td && !td.closest('thead') && !td.closest('.ant-table-thead')) {
             const cell = e.target.closest(MARK_CELL_SEL) || td.querySelector(MARK_CELL_SEL);
@@ -1964,8 +2094,29 @@ document.addEventListener('keydown', (e) => {
 });
 
 document.addEventListener('contextmenu', async (e) => {
-    const directPh = e.target.closest('.mesh-phantom-grade');
-    const td = e.target.closest('td, [role="gridcell"]');
+    const targetEl = e.target?.nodeType === 1 ? e.target : e.target?.parentElement;
+    if (!targetEl) return;
+
+    const directPh = targetEl.closest('.mesh-phantom-grade');
+    const td = targetEl.closest('td, [role="gridcell"]');
+    const isJournalBodyCell = Boolean(location.pathname.includes('/journal') && td && !td.closest('thead') && !td.closest('.ant-table-thead'));
+    const cell = isJournalBodyCell ? ((directPh ? null : targetEl.closest(MARK_CELL_SEL)) || td.querySelector(MARK_CELL_SEL)) : null;
+    const isGradeCellArea = Boolean(directPh || cell || (isJournalBodyCell && td.querySelector('.mesh-phantom-grade')));
+
+    if (isGradeCellArea) {
+        e.preventDefault();
+        e.stopPropagation();
+    }
+
+    if (isBatchDeleteMode) {
+        if (cell && batchDeleteSelected.has(cell)) {
+            batchDeleteSelected.delete(cell);
+            cell.classList.remove('mesh-batch-del-selected');
+            drawRobotPanel(0);
+        }
+        return;
+    }
+
     const activePh = directPh?.dataset?.active === 'true'
         ? directPh
         : td?.querySelector?.('.mesh-phantom-grade[data-active="true"]');
@@ -1982,11 +2133,8 @@ document.addEventListener('contextmenu', async (e) => {
     }
 
     // 2. Удаление уже выставленной оценки в клетке по ПКМ (даже если поверх неё есть неактивный «+» доп. оценки)
-    if (!location.pathname.includes('/journal') || isRobotActive || isAbsenceModeActive()) return;
-    if (!td || td.closest('thead') || td.closest('.ant-table-thead')) return;
-    const cell = (directPh ? null : e.target.closest(MARK_CELL_SEL)) || td.querySelector(MARK_CELL_SEL);
-    if (!cell) return;
-    if (countMarksInCell(td) === 0) return;
+    if (!isJournalBodyCell || isRobotActive || isAbsenceModeActive()) return;
+    if (!cell || countMarksInCell(td) === 0) return;
 
     e.preventDefault();
     e.stopPropagation();
@@ -2107,6 +2255,14 @@ function showPerformanceChartModal() {
     let maxVal = Math.max(counts[5], counts[4], counts[3], counts[2], 1);
     let barH = g => Math.round((counts[g] / maxVal) * 130);
 
+    const escapeHtml = (str) => String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+
+    document.getElementById('speedmesh-chart-modal')?.remove();
     const modal = document.createElement('div');
     modal.id = 'speedmesh-chart-modal';
     modal.style.cssText = 'position:fixed; top:0; left:0; width:100vw; height:100vh; background:rgba(15,23,42,0.8); backdrop-filter:blur(8px); z-index:99999999; display:flex; align-items:center; justify-content:center; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; color:#f8fafc;';
@@ -2175,7 +2331,7 @@ function showPerformanceChartModal() {
                     <div style="font-size:12px; font-weight:600; color:#10b981; margin-bottom:8px;">Лидеры успеваемости</div>
                     ${studentStats.slice(0, 4).map((s, i) => `
                         <div style="display:flex; justify-content:space-between; font-size:12px; padding:3px 0; border-bottom:1px solid #1e293b;">
-                            <span style="color:#cbd5e1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:180px;">${i+1}. ${s.name}</span>
+                            <span style="color:#cbd5e1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:180px;">${i+1}. ${escapeHtml(s.name)}</span>
                             <b style="color:#10b981;">${s.avg}</b>
                         </div>
                     `).join('') || '<div style="font-size:11px; color:#64748b;">Нет данных</div>'}
@@ -2184,7 +2340,7 @@ function showPerformanceChartModal() {
                     <div style="font-size:12px; font-weight:600; color:#f59e0b; margin-bottom:8px;">Требуют внимания (&lt; 3.5)</div>
                     ${studentStats.filter(s => s.avg < 3.5).slice(0, 4).map(s => `
                         <div style="display:flex; justify-content:space-between; font-size:12px; padding:3px 0; border-bottom:1px solid #1e293b;">
-                            <span style="color:#cbd5e1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:180px;">${s.name}</span>
+                            <span style="color:#cbd5e1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:180px;">${escapeHtml(s.name)}</span>
                             <b style="color:#f87171;">${s.avg}</b>
                         </div>
                     `).join('') || '<div style="font-size:11px; color:#10b981;">Все студенты аттестованы 👍</div>'}
@@ -2200,7 +2356,12 @@ function showPerformanceChartModal() {
 
     document.body.appendChild(modal);
 
-    const closeModal = () => modal.remove();
+    const onEscKey = (e) => { if (e.key === 'Escape') closeModal(); };
+    const closeModal = () => {
+        document.removeEventListener('keydown', onEscKey);
+        modal.remove();
+    };
+    document.addEventListener('keydown', onEscKey);
     modal.querySelector('#mesh-close-chart').onclick = closeModal;
     modal.querySelector('#mesh-close-chart-btn').onclick = closeModal;
     modal.onclick = (e) => { if (e.target === modal) closeModal(); };
@@ -2211,6 +2372,12 @@ function showPerformanceChartModal() {
             const btn = modal.querySelector('#mesh-copy-chart-summary');
             if (btn) {
                 btn.innerText = '✅ Скопировано!';
+                setTimeout(() => { if (btn) btn.innerText = '📋 Скопировать отчет'; }, 2000);
+            }
+        }).catch(() => {
+            const btn = modal.querySelector('#mesh-copy-chart-summary');
+            if (btn) {
+                btn.innerText = '❌ Нет доступа к буферу';
                 setTimeout(() => { if (btn) btn.innerText = '📋 Скопировать отчет'; }, 2000);
             }
         });

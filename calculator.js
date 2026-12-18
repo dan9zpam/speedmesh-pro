@@ -38,7 +38,7 @@
 
     function showTooltip(e, avgStr, row) {
         let avg = parseFloat(avgStr.replace(',', '.'));
-        if (isNaN(avg)) return;
+        if (isNaN(avg) || avg < 1 || avg > 5) return;
 
         let totalWeight = 0; 
         
@@ -55,9 +55,9 @@
             // Превращаем маленькие индексы-веса в нормальные цифры
             text = text.replace(/[₁₂₃₄₅₆₇₈₉]/g, char => '123456789'['₁₂₃₄₅₆₇₈₉'.indexOf(char)]);
 
-            // Бронебойная регулярка: ищем только ОЦЕНКУ (2-5) и сразу за ней возможный ВЕС (любая цифра)
+            // Бронебойная регулярка: ищем только ОЦЕНКУ (2-5) и сразу за ней возможный ВЕС (любая цифра без пробела)
             // Игнорирует "Н", "Б", пробелы и любой другой текст
-            let regex = /([2345])\s*(\d)?/g;
+            let regex = /([2345])(\d)?/g;
             let match;
             
             // Проходимся циклом, так как в одной ячейке может стоять сразу две оценки (например "5 4")
@@ -96,8 +96,10 @@
         let topPos = window.scrollY + rect.top - tooltip.offsetHeight - 10;
         let leftPos = window.scrollX + rect.left + (rect.width / 2) - (tooltip.offsetWidth / 2);
 
-        if (leftPos + tooltip.offsetWidth > window.innerWidth - 20) leftPos = window.innerWidth - tooltip.offsetWidth - 20;
-        if (leftPos < 20) leftPos = 20;
+        const maxLeft = window.scrollX + window.innerWidth - tooltip.offsetWidth - 20;
+        const minLeft = window.scrollX + 20;
+        if (leftPos > maxLeft) leftPos = maxLeft;
+        if (leftPos < minLeft) leftPos = minLeft;
         if (topPos < window.scrollY + 20) topPos = window.scrollY + rect.bottom + 10;
 
         tooltip.style.top = topPos + 'px';
@@ -115,8 +117,9 @@
             if (cell.dataset.calcAttached) return;
             
             let text = (cell.textContent || '').trim();
-            // Ищем ячейку со средним баллом (формат 4.50)
-            if (/^\d[.,]\d{2}$/.test(text) && cell.closest('tr')) { 
+            let parsedAvg = parseFloat(text.replace(',', '.'));
+            // Ищем ячейку со средним баллом (формат 4.50, диапазон 1.00..5.00)
+            if (/^\d[.,]\d{2}$/.test(text) && parsedAvg >= 1 && parsedAvg <= 5 && cell.closest('tr')) { 
                 cell.dataset.calcAttached = "true";
                 cell.style.cursor = "help";
                 cell.style.borderBottom = "1px dashed #8b5cf6";
@@ -132,7 +135,10 @@
                 cell.addEventListener('mouseenter', (e) => {
                     if (!isCalcEnabled) return;
                     e.stopPropagation();
-                    showTooltip(e, text, cell.closest('tr'));
+                    const currentText = (cell.textContent || '').trim();
+                    const currentAvg = parseFloat(currentText.replace(',', '.'));
+                    if (!/^\d[.,]\d{2}$/.test(currentText) || isNaN(currentAvg) || currentAvg < 1 || currentAvg > 5) return;
+                    showTooltip(e, currentText, cell.closest('tr'));
                 });
                 
                 cell.addEventListener('mouseleave', hideTooltip);

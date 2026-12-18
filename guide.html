@@ -1,80 +1,326 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
- <meta charset="UTF-8">
- <title>speedmesh - Руководство</title>
- <style>
- body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #0f172a; color: #f8fafc; line-height: 1.6; margin: 0; padding: 40px 20px; overflow-x: hidden; }
- .container { max-width: 800px; margin: 0 auto; }
- h1 { color: #38bdf8; text-align: center; margin-bottom: 10px; font-size: 2.5em; text-transform: uppercase; letter-spacing: 2px; }
- .intro { text-align: center; color: #94a3b8; font-size: 1.2em; margin-bottom: 50px; }
- .step { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 25px; margin-bottom: 30px; position: relative; box-shadow: inset 0 0 20px rgba(0,0,0,0.1); }
- .step-number { position: absolute; top: -20px; left: 20px; background: #38bdf8; color: #0f172a; font-weight: bold; font-size: 24px; width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; border-radius: 50%; box-shadow: 0 4px 10px rgba(56, 189, 248, 0.4); }
- .step h2 { color: #10b981; margin-top: 10px; display: flex; align-items: center; gap: 10px; }
- .step p { font-size: 1.05em; color: #cbd5e1; }
- .badge { background: #334155; padding: 4px 8px; border-radius: 6px; font-family: monospace; color: #f472b6; font-weight: bold; }
- .highlight { color: #38bdf8; font-weight: bold; }
- .feature-list { list-style-type: none; padding: 0; margin-top: 20px; }
- .feature-list li { background: rgba(0,0,0,0.2); margin-bottom: 15px; padding: 15px; border-radius: 8px; border-left: 4px solid #38bdf8; }
- .danger { border-left-color: #ef4444 !important; }
- .success { border-left-color: #10b981 !important; }
- .warning { border-left-color: #fbbf24 !important; }
- .tip { margin-top: 20px; background: rgba(16, 185, 129, 0.1); border: 1px solid #10b981; padding: 15px; border-radius: 8px; color: #a7f3d0; display: flex; gap: 15px; align-items: center; }
- .tip-icon { font-size: 24px; }
- .footer { margin-top: 50px; text-align: center; color: #64748b; font-style: italic; }
- </style>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Speedmesh v3.7.0 — Справка</title>
+    <style>
+        :root {
+            color-scheme: dark;
+            --bg: #0b1020;
+            --bg-accent: radial-gradient(circle at 15% 10%, rgba(59, 130, 246, 0.16), transparent 45%),
+                         radial-gradient(circle at 85% 20%, rgba(168, 85, 247, 0.14), transparent 40%);
+            --glass: rgba(17, 24, 39, 0.72);
+            --glass-elevated: rgba(30, 41, 59, 0.72);
+            --border: rgba(148, 163, 184, 0.18);
+            --text: #f1f5f9;
+            --muted: #94a3b8;
+            --accent: #60a5fa;
+            --accent-bg: rgba(37, 99, 235, 0.22);
+            --success: #34d399;
+            --warn: #fbbf24;
+            --danger: #f87171;
+        }
+        * { box-sizing: border-box; }
+        html { scroll-behavior: smooth; }
+        body {
+            margin: 0;
+            padding: 36px 20px 64px;
+            background: var(--bg);
+            background-image: var(--bg-accent);
+            background-attachment: fixed;
+            color: var(--text);
+            font: 14px/1.6 -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif;
+        }
+        .container { max-width: 960px; margin: 0 auto; }
+        .hero {
+            background: var(--glass);
+            backdrop-filter: blur(14px) saturate(150%);
+            -webkit-backdrop-filter: blur(14px) saturate(150%);
+            border: 1px solid var(--border);
+            border-radius: 22px;
+            padding: 28px 28px 22px;
+            margin-bottom: 20px;
+            box-shadow: 0 20px 48px rgba(0, 0, 0, 0.4);
+        }
+        .hero-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+        .hero h1 { margin: 0; font-size: 28px; font-weight: 750; letter-spacing: -0.02em; }
+        .ver-pill {
+            display: inline-flex; align-items: center; gap: 6px;
+            padding: 4px 12px; border-radius: 999px; font-size: 12px; font-weight: 700;
+            background: var(--accent-bg); color: var(--accent); border: 1px solid rgba(96, 165, 250, 0.35);
+        }
+        .hero p { margin: 10px 0 18px; color: var(--muted); max-width: 720px; }
+        .toc { display: flex; flex-wrap: wrap; gap: 8px; }
+        .toc a {
+            text-decoration: none; color: var(--text); font-size: 12px; font-weight: 600;
+            padding: 6px 12px; border-radius: 999px;
+            background: var(--glass-elevated); border: 1px solid var(--border);
+            transition: border-color .16s ease, background-color .16s ease, transform .12s ease;
+        }
+        .toc a:hover { border-color: var(--accent); background: rgba(59, 130, 246, 0.16); transform: translateY(-1px); }
+
+        .section {
+            background: var(--glass);
+            backdrop-filter: blur(12px) saturate(140%);
+            -webkit-backdrop-filter: blur(12px) saturate(140%);
+            border: 1px solid var(--border);
+            border-radius: 18px;
+            padding: 22px 24px;
+            margin-bottom: 16px;
+            scroll-margin-top: 16px;
+        }
+        .section-head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+        .section-num {
+            width: 28px; height: 28px; border-radius: 999px; flex-shrink: 0;
+            display: inline-flex; align-items: center; justify-content: center;
+            background: var(--accent-bg); color: var(--accent); font-weight: 700; font-size: 13px;
+            border: 1px solid rgba(96, 165, 250, 0.35);
+        }
+        .section h2 { margin: 0; font-size: 18px; font-weight: 700; }
+        .section-sub { margin: 0 0 14px; color: var(--muted); }
+
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+        .card {
+            background: var(--glass-elevated);
+            border: 1px solid var(--border);
+            border-left: 3px solid var(--accent);
+            border-radius: 12px;
+            padding: 13px 15px;
+        }
+        .card.success { border-left-color: var(--success); }
+        .card.warn { border-left-color: var(--warn); }
+        .card.danger { border-left-color: var(--danger); }
+        .card h3 { margin: 0 0 6px; font-size: 14px; font-weight: 700; color: var(--text); }
+        .card p, .card ul { margin: 0; color: #cbd5e1; font-size: 13px; }
+        .card ul { padding-left: 18px; }
+        .card li { margin-top: 4px; }
+
+        .steps { margin: 12px 0 0; padding-left: 20px; color: #cbd5e1; font-size: 13px; }
+        .steps li { margin-bottom: 6px; }
+
+        kbd, .pill {
+            display: inline-flex; align-items: center;
+            padding: 2px 7px; border-radius: 6px; font-size: 12px; font-weight: 600;
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            background: rgba(15, 23, 42, 0.85); color: #e2e8f0;
+            border: 1px solid rgba(148, 163, 184, 0.28);
+        }
+        .pill { font-family: inherit; color: var(--accent); background: var(--accent-bg); border-color: rgba(96, 165, 250, 0.35); }
+        code {
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-size: 12px; padding: 2px 6px; border-radius: 6px;
+            background: rgba(15, 23, 42, 0.85); color: #93c5fd;
+        }
+
+        table { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 13px; }
+        th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); }
+        th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+        tr:last-child td { border-bottom: none; }
+
+        .note {
+            margin-top: 12px; padding: 11px 14px; border-radius: 12px;
+            background: rgba(52, 211, 153, 0.1); border: 1px solid rgba(52, 211, 153, 0.3);
+            color: #d1fae5; font-size: 13px;
+        }
+        .footer { margin-top: 24px; text-align: center; color: var(--muted); font-size: 12px; }
+        @media (max-width: 600px) {
+            body { padding: 18px 12px 48px; }
+            .hero, .section { padding: 18px 16px; }
+        }
+    </style>
 </head>
 <body>
- <div class="container">
- <h1> speedmesh</h1>
- <p class="intro">Современный, бесплатный инструмент для мгновенной работы с электронным журналом. Никакой рутины, только лазерная точность.</p>
+    <div class="container">
+        <header class="hero">
+            <div class="hero-top">
+                <h1>Speedmesh</h1>
+                <span class="ver-pill">v3.7.0 · МЭШ СПО (school.mos.ru/spo)</span>
+            </div>
+            <p>Локальное расширение для преподавателей и кураторов МЭШ: быстрое выставление и удаление оценок, нижний док с задачами и таймером, встроенный Gemini Nano без облаков, сводные ведомости и тёмные темы.</p>
+            <nav class="toc" aria-label="Разделы справки">
+                <a href="#grades">Оценки</a>
+                <a href="#delete-history">Удаление и История</a>
+                <a href="#dock">Док, Таймер и Рандомайзер</a>
+                <a href="#ai">Беседа с МЭШ (AI)</a>
+                <a href="#analytics">Кураторам и КТП</a>
+                <a href="#themes-stability">Темы и Стабильность</a>
+                <a href="#shortcuts">Клавиши и клики</a>
+                <a href="#privacy">Приватность</a>
+            </nav>
+        </header>
 
- <div class="step">
- <div class="step-number">1</div>
- <h2>Быстрое выставление оценок</h2>
- <p>Забудьте про ручной ввод оценок в каждую клетку и медленные загрузки.</p>
- <ul class="feature-list">
- <li class="success"><b>Клик по ячейке:</b> Наведите мышку на пустую ячейку и нажмите левую кнопку. Появится синий крестик <span class="highlight">(+)</span>. Нажмите еще раз, чтобы изменить оценку на балл ниже. Правый клик отменяет выделение.</li>
- <li><b>Вес оценок (NEW!):</b> В нижней панели (которая появляется при выделении ячеек) теперь можно строго задать вес оценки. Расширение само найдет нужную форму контроля в базе МЭШ и прикрепит её к вашей оценке!</li>
- <li><b>Массовая отправка:</b> Как только выделили нужные ячейки, выберите "Средний балл" (или конкретную оценку) в нижней панели и нажмите <span class="badge">Отправить в МЭШ</span>. Все оценки проставятся за долю секунды.</li>
- </ul>
- </div>
+        <section class="section" id="grades">
+            <div class="section-head">
+                <span class="section-num">1</span>
+                <h2>Выставление оценок</h2>
+            </div>
+            <div class="grid">
+                <div class="card success">
+                    <h3>Клик ЛКМ по клетке</h3>
+                    <p>Наведите на пустую или заполненную клетку и нажмите ЛКМ на <span class="pill">+</span> — появится рекомендуемая оценка по среднему баллу. Повторные клики меняют балл по кругу: <b>5 → 4 → 3 → 2</b>.</p>
+                </div>
+                <div class="card">
+                    <h3>Быстрая панель над доком</h3>
+                    <p>С первой выбранной оценки плавно появляется полоска над нижними кнопками: счётчик, <span class="pill">Отправить в МЭШ</span>, выбор оценки (<b>Средний / Всем 5..2</b>), вес (<b>Вес 2 / Вес 1</b>), <b>Столбцы</b>, <b>Удалить</b> и <b>Сброс</b>.</p>
+                </div>
+                <div class="card">
+                    <h3>Итоговые столбцы</h3>
+                    <p>Столбцы с заголовком <b>«итог»</b> распознаются автоматически и отправляются без веса через <code>internal_marks</code>. После отправки в клетке появляется компактный зелёный бейдж.</p>
+                </div>
+                <div class="card warn">
+                    <h3>Выбор по столбцам (датам)</h3>
+                    <p>Нажмите <b>Столбцы</b> в нижней панели, кликните нужные даты в шапке таблицы и нажмите <b>Применить</b> — отметятся все пустые клетки выбранных занятий.</p>
+                </div>
+            </div>
+            <div class="note">При ошибке авторизации (401/403), лимите (429) или сбое сети отправка останавливается без перезагрузки страницы, чтобы не потерять контекст.</div>
+        </section>
 
- <div class="step">
- <div class="step-number">2</div>
- <h2>Выставление по столбцам (Датам)</h2>
- <p>Идеально подходит для закрытия практических и контрольных работ у всего класса.</p>
- <ul class="feature-list">
- <li class="warning"><b>Активация режима:</b> В нижней панели нажмите <span class="badge"> Столбцы</span>. Даты в шапке таблицы начнут подсвечиваться.</li>
- <li><b>Выбор дат:</b> Кликните по дате (или нескольким датам). Все пустые ячейки в этом столбце у всех учеников будут автоматически отмечены для выставления оценок!</li>
- </ul>
- </div>
+        <section class="section" id="delete-history">
+            <div class="section-head">
+                <span class="section-num">2</span>
+                <h2>Удаление оценок и История</h2>
+            </div>
+            <div class="grid">
+                <div class="card">
+                    <h3>Правая кнопка мыши (ПКМ)</h3>
+                    <ul>
+                        <li>По несохранённой синей оценке — мгновенно отменяет её выбор.</li>
+                        <li>По уже выставленной оценке — удаляет оценку с подтверждением (можно отключить в окне).</li>
+                        <li>Стандартное меню браузера на клетках оценок подавлено; на ФИО и заголовках работает как обычно.</li>
+                    </ul>
+                </div>
+                <div class="card danger">
+                    <h3>Массовое удаление</h3>
+                    <p>Нажмите <b>Удалить</b> в нижней панели (или <b>Удалить несколько</b> в <b>Задачах</b>). ЛКМ выделяет незаблокированные оценки, ПКМ по выделенной снимает выделение без окна удаления, <kbd>Esc</kbd> завершает режим.</p>
+                </div>
+                <div class="card success">
+                    <h3>История действий (до 100)</h3>
+                    <p>Откройте <b>Задачи → История</b>. Все выставленные и удалённые оценки сохраняются в журнале действий и откатываются в один клик.</p>
+                </div>
+            </div>
+        </section>
 
- <div class="step">
- <div class="step-number">3</div>
- <h2>Умная Отмена (Ctrl+Z)</h2>
- <p>Случайно поставили не туда? Вам не нужно открывать интерфейс МЭШ.</p>
- <ul class="feature-list">
- <li class="danger"><b>Отмена кликом:</b> Пока оценка подсвечена зеленым успешным бейджем, просто нажмите на неё один раз — и она моментально удалится с сервера.</li>
- <li><b>История отмен:</b> Зажмите <span class="badge">Alt</span> и кликните по любой вашей оценке, чтобы вызвать быстрое удаление.</li>
- </ul>
- </div>
+        <section class="section" id="dock">
+            <div class="section-head">
+                <span class="section-num">3</span>
+                <h2>Нижний док: Таймер, Задачи и Рандомайзер</h2>
+            </div>
+            <div class="grid">
+                <div class="card">
+                    <h3>Таймер пар и перемен</h3>
+                    <ul>
+                        <li>Показывает оставшееся время и прогресс текущего урока/перемены.</li>
+                        <li>Двойной клик открывает журнал текущего урока (или возвращает в расписание).</li>
+                        <li>Кнопка <b>⚙️</b> открывает стиль, цвета, размер, скругление, прозрачность и размытие (<kbd>Esc</kbd> закрывает). Перетаскивание работает на текущую сессию.</li>
+                    </ul>
+                </div>
+                <div class="card">
+                    <h3>Центр задач</h3>
+                    <p>Кнопка <b>Задачи</b> внизу показывает фоновый прогресс длительных операций (отправка, удаление, КТП, Excel) с кнопкой <b>Остановить</b> и бейджем <b>+</b>, если в текущем разделе есть инструменты.</p>
+                </div>
+                <div class="card">
+                    <h3>Рандомайзер («Кого спросить?»)</h3>
+                    <p>Кнопка слева внизу подбирает студента для опроса: повышенный вес получают студенты со спорным средним баллом (например, 3.50–3.65) и малым числом оценок. Панель можно свернуть или перетащить за ручку.</p>
+                </div>
+            </div>
+        </section>
 
- <div class="step">
- <div class="step-number">4</div>
- <h2>Дополнительные Модули</h2>
- <p>Расширение берет на себя не только оценки, но и сам урок.</p>
- <ul class="feature-list">
- <li><b>Рандомайзер учеников:</b> Нажмите иконку рулетки в нижнем левом углу. Случайный ученик будет выбран для ответа.</li>
- <li class="success"><b>Достижения (Ачивки):</b> Зал славы. Вы получаете награды за работу (например, "Хакер", "Сингулярность", "Ночной дозор"). Соберите их все!</li>
- <li><b>Таймер и Архитектор:</b> Скрывайте лишние рекламные блоки Яндекса (Архитектор в меню) и запускайте таймер урока прямо поверх журнала.</li>
- <li class="warning"><b>Сканер среды (Режим Разработчика):</b> Доступен в главном меню расширения (кнопка сверху справа браузера). Позволяет сканировать внутренние данные МЭШ (для продвинутых).</li>
- </ul>
- </div>
+        <section class="section" id="ai">
+            <div class="section-head">
+                <span class="section-num">4</span>
+                <h2>Беседа с МЭШ (локальный Gemini Nano)</h2>
+            </div>
+            <p class="section-sub">Открывается кнопкой <b>Спросить</b> в нижнем доке или сочетанием <kbd>Alt</kbd> + <kbd>K</kbd>. Все вычисления и модель работают 100% локально на вашем ПК без API-ключей, облаков и VPN.</p>
+            <div class="grid">
+                <div class="card success">
+                    <h3>Быстрые действия и аналитика</h3>
+                    <p>Доступны пресеты: <b>Кого спросить</b>, <b>На грани</b>, <b>Прогулы</b>, <b>Должники</b>, <b>Пары сегодня</b>, <b>Сводка</b>, <b>Риски</b>, <b>Родителям</b>, <b>Характеристика</b>, <b>Служебная</b>, <b>Идеи ДЗ</b>, <b>В MAX</b>. Кнопка <b>Настроить</b> позволяет менять порядок и добавлять свои промпты.</p>
+                </div>
+                <div class="card">
+                    <h3>Кросс-группы и локальная память</h3>
+                    <p>Можно спрашивать про любую свою группу, даже если открыта другая вкладка или расписание. Команда <code>Запомни: ...</code> (и редактор в popup) сохраняет заметки и правила для ответов.</p>
+                </div>
+            </div>
+            <ol class="steps">
+                <li>Откройте <code>chrome://flags/#optimization-guide-on-device-model</code> и выберите <b>Enabled BypassPerfRequirement</b>.</li>
+                <li>Откройте <code>chrome://flags/#prompt-api-for-gemini-nano</code>, выберите <b>Enabled</b> и перезапустите Chrome (версия 138+).</li>
+                <li>Проверьте компонент <b>Optimization Guide On Device Model</b> на странице <code>chrome://components</code> и дождитесь статуса <b>Nano</b> в окне <b>Спросить</b>.</li>
+            </ol>
+        </section>
 
- <div class="footer">
- speedmesh — это OpenSource проект. Сделано учителями для учителей. 
- </div>
- </div>
+        <section class="section" id="analytics">
+            <div class="section-head">
+                <span class="section-num">5</span>
+                <h2>Кураторам, аналитика и КТП</h2>
+            </div>
+            <div class="grid">
+                <div class="card">
+                    <h3>Сводная ведомость и График</h3>
+                    <p>Экспорт сводной ведомости группы по всем дисциплинам в <b>.xlsx</b> и <b>.csv</b>, а также модальный <b>График успеваемости</b> с распределением оценок, качеством знаний и лидерами/рисками.</p>
+                </div>
+                <div class="card">
+                    <h3>Журнал и расчёт</h3>
+                    <p><b>Калькулятор</b> при наведении на средний балл (1.00–5.00) показывает, сколько оценок нужно до следующей отметки. <b>Липкий средний балл</b> фиксирует итог справа и поддерживает прокрутку <kbd>Shift</kbd> + колесо; <b>Умный прицел</b> подсвечивает строку и столбец.</p>
+                </div>
+                <div class="card warn">
+                    <h3>Монитор «н» и Авто-КТП</h3>
+                    <p>В меню расширения (popup) настраивается тихий мониторинг пропусков «н» кураторской группы за текущий день. Модуль КТП работает в фоне с контролем прогресса.</p>
+                </div>
+            </div>
+        </section>
+
+        <section class="section" id="themes-stability">
+            <div class="section-head">
+                <span class="section-num">6</span>
+                <h2>Темы, Архитектор и Стабильность</h2>
+            </div>
+            <div class="grid">
+                <div class="card">
+                    <h3>7 тем оформления для /spo/</h3>
+                    <p>В меню расширения выбираются темы <b>Dark</b>, <b>Crimson</b>, <b>Чёрно-зелёная</b>, <b>Чёрно-фиолетовая</b>, <b>Бело-фиолетовая</b>, <b>Чёрно-бело-фиолетовая</b> и <b>Бело-зелёная</b>. Они применяются только к разделу <code>school.mos.ru/spo</code>.</p>
+                </div>
+                <div class="card">
+                    <h3>Архитектор, Куки и Автолечение</h3>
+                    <ul>
+                        <li><b>Архитектор</b> (<kbd>Alt</kbd> + клик): скрывает мешающие блоки интерфейса; сброс доступен в меню.</li>
+                        <li><b>Очистка кук и кэша МЭШ</b> по расписанию (откладывается, пока открыты вкладки МЭШ).</li>
+                        <li><b>Сторож сбоев</b> автоматически сбрасывает кэш и перезагружает вкладку при чёрном экране или ошибке получения данных.</li>
+                    </ul>
+                </div>
+            </div>
+        </section>
+
+        <section class="section" id="shortcuts">
+            <div class="section-head">
+                <span class="section-num">7</span>
+                <h2>Горячие клавиши и клики</h2>
+            </div>
+            <table>
+                <thead>
+                    <tr><th>Действие</th><th>Результат</th></tr>
+                </thead>
+                <tbody>
+                    <tr><td><kbd>Alt</kbd> + <kbd>K</kbd></td><td>Открыть или свернуть окно «Беседа с МЭШ» (Gemini Nano)</td></tr>
+                    <tr><td><kbd>ЛКМ</kbd> по клетке / <b>+</b></td><td>Выбрать оценку (повторные клики меняют 5 → 4 → 3 → 2)</td></tr>
+                    <tr><td><kbd>ПКМ</kbd> по клетке оценки</td><td>Отменить несохранённую оценку, снять выделение или удалить выставленную</td></tr>
+                    <tr><td><kbd>Shift</kbd> + колесо мыши</td><td>Горизонтальная прокрутка широкой таблицы журнала</td></tr>
+                    <tr><td>Двойной клик по таймеру</td><td>Переход в журнал текущего урока или обратно в расписание</td></tr>
+                    <tr><td><kbd>Alt</kbd> + клик (в Архитекторе)</td><td>Скрыть выбранный элемент интерфейса на странице</td></tr>
+                    <tr><td><kbd>Esc</kbd></td><td>Выйти из массового удаления, закрыть график, настройки таймера или поповер</td></tr>
+                </tbody>
+            </table>
+        </section>
+
+        <section class="section" id="privacy">
+            <div class="section-head">
+                <span class="section-num">8</span>
+                <h2>Приватность и данные</h2>
+            </div>
+            <p class="section-sub">Все настройки, история действий, заметки памяти, расписание звонков и расчёты хранятся локально в <code>chrome.storage</code>. Внешние AI-серверы и телеметрия не используются — данные студентов не покидают браузер.</p>
+        </section>
+
+        <footer class="footer">Speedmesh v3.7.0 · Локальный помощник для МЭШ СПО</footer>
+    </div>
 </body>
 </html>

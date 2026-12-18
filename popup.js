@@ -15,7 +15,7 @@ document.addEventListener('DOMContentLoaded', () => {
         monitorMinutes.value = String(result.settings.minutes);
         const state = result.state || {};
         monitorStatus.textContent = !result.settings.enabled ? 'Монитор выключен.' : state.error ? state.error : state.checkedAt
-            ? `Проверено: ${new Date(state.checkedAt).toLocaleTimeString('ru-RU')}. Сегодня «н»: ${state.count}.`
+            ? `Проверено: ${new Date(state.checkedAt).toLocaleTimeString('ru-RU')}. Сегодня «н»: ${state.count ?? 0}.`
             : 'Ожидание первой проверки. Текущие пропуски будут запомнены без уведомления.';
     }
     async function monitorRequest(action, settings) {
@@ -48,7 +48,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const last = data.last;
         const scheduleText = !data.hours ? 'Автоочистка выключена.'
             : data.deferred ? 'Очистка отложена до закрытия всех вкладок МЭШ.'
-            : `Следующая очистка: ${new Date(data.nextAt).toLocaleString('ru-RU')}.`;
+            : Number.isFinite(Number(data.nextAt)) ? `Следующая очистка: ${new Date(Number(data.nextAt)).toLocaleString('ru-RU')}.`
+            : 'Очистка запланирована.';
         const lastText = last
             ? `Последняя очистка: ${new Date(last.at).toLocaleString('ru-RU')}. Удалено: ${last.removed}. Ошибок: ${last.failed}.`
             : 'Очистка ещё не выполнялась.';
@@ -140,12 +141,14 @@ document.addEventListener('DOMContentLoaded', () => {
         if (document.getElementById('timerTheme') && data.timerTheme !== undefined) document.getElementById('timerTheme').value = data.timerTheme;
     });
 
+    let toastTimer = null;
     function showToast(text = "✅ Сохранено!") {
         const toast = document.getElementById('toast');
         if (!toast) return;
-        toast.innerHTML = text;
+        toast.textContent = text;
         toast.classList.add('show');
-        setTimeout(() => toast.classList.remove('show'), 1500);
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toast.classList.remove('show'), 1500);
     }
 
     function isSpoMeshUrl(url) {

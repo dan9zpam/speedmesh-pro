@@ -54,8 +54,8 @@ const server = http.createServer((req, res) => {
             if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description);
             return result.result.value;
         };
-        const bounds = await evaluate(`(()=>{const card=document.getElementById('mesh-timer-card');const r=card.getBoundingClientRect();return {right:innerWidth-r.right,bottom:innerHeight-r.bottom,text:card.innerText}})()`);
-        assert(Math.abs(bounds.right - 20) < 1); assert(Math.abs(bounds.bottom - 20) < 1);
+        const bounds = await evaluate(`(()=>{const dock=document.getElementById('mesh-bottom-dock');const card=document.getElementById('mesh-timer-card');const dr=dock.getBoundingClientRect();const r=card.getBoundingClientRect();return {centerDelta:Math.abs((dr.left+dr.right)/2-innerWidth/2),bottom:innerHeight-r.bottom,text:card.innerText}})()`);
+        assert(bounds.centerDelta < 2); assert(Math.abs(bounds.bottom - 24) < 2);
         await evaluate(`(()=>{
             window.confirm=()=>true;
             sessionStorage.setItem('MESH_KTP_HEADERS',JSON.stringify({authorization:'Bearer smoke-token','profile-id':'123'}));
@@ -68,7 +68,7 @@ const server = http.createServer((req, res) => {
                 }
                 return before(url,options);
             };
-            const plus=document.querySelector('.mesh-phantom-grade');
+            const plus=document.querySelector('.mesh-phantom-grade:not(.mesh-phantom-extra)');
             if(!plus)throw new Error('No grade selection control');
             plus.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,button:0}));
             document.getElementById('mesh-global-weight').value='1';

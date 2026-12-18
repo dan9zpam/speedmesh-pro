@@ -82,8 +82,9 @@
         btn.onmouseout = () => { btn.style.transform = 'scale(1)';  };
 
         btn.onclick = (e) => {
+            if (Date.now() - Number(btn.dataset.meshDraggedAt || 0) < 150) return;
             const allNameCells = Array.from(document.querySelectorAll('td, th, [role="gridcell"], [role="rowheader"]')).filter(c => {
-                const t = c.innerText.trim();
+                const t = (c.innerText || c.textContent || '').trim();
                 return /^(?:\d+\s+)?[А-ЯЁ][а-яё\-]+\s+[А-ЯЁ][а-яё\-]+/.test(t) && !t.includes('Тема') && !t.includes('Итог');
             });
 
@@ -109,7 +110,7 @@
                         let avgText = row.getAttribute('data-mesh-average') || "";
                         if (!avgText) {
                             let avgEl = row.querySelector('.mesh-sticky-avg');
-                            if (avgEl) avgText = avgEl.innerText;
+                            if (avgEl) avgText = avgEl.innerText || avgEl.textContent || '';
                         }
                         
                         if (avgText) {
@@ -127,7 +128,7 @@
                         let cells = Array.from(row.querySelectorAll('td'));
                         let recentEmpty = 0;
                         for (let i = cells.length - 1; i >= Math.max(0, cells.length - 5); i--) {
-                            if (cells[i].innerText.trim() === '') recentEmpty++;
+                            if ((cells[i].innerText || cells[i].textContent || '').trim() === '') recentEmpty++;
                         }
                         if (recentEmpty >= 3) {
                             weight += 20;
@@ -152,7 +153,8 @@
                 
                 let row = winnerCell.closest('tr');
                 let rowKey = row ? row.getAttribute('data-row-key') : null;
-                let targetRows = rowKey ? Array.from(document.querySelectorAll(`tr[data-row-key="${rowKey}"]`)) : (row ? [row] : []);
+                let escapedRowKey = rowKey ? (typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(rowKey) : rowKey.replace(/["\\]/g, '\\$&')) : null;
+                let targetRows = escapedRowKey ? Array.from(document.querySelectorAll(`tr[data-row-key="${escapedRowKey}"]`)) : (row ? [row] : []);
 
                 targetRows.forEach(tr => {
                     Array.from(tr.querySelectorAll('td, th')).forEach(td => lastTargetCells.push(td));
@@ -166,10 +168,23 @@
                 const textSpan = document.getElementById('mesh-randomizer-text');
                 
                 if (textSpan) {
+                    textSpan.textContent = '';
                     if (winner.reason) {
-                        textSpan.innerHTML = `<div style="display:flex; flex-direction:column; line-height:1.2;"><span style="color: #e056fd;">🎯 ${nameText}</span><span style="font-size:10px; color:#f39c12; font-weight:normal;">🧠 ${winner.reason}</span></div>`;
+                        const wrap = document.createElement('div');
+                        wrap.style.cssText = 'display:flex; flex-direction:column; line-height:1.2;';
+                        const nameEl = document.createElement('span');
+                        nameEl.style.color = '#e056fd';
+                        nameEl.textContent = `🎯 ${nameText}`;
+                        const reasonEl = document.createElement('span');
+                        reasonEl.style.cssText = 'font-size:10px; color:#f39c12; font-weight:normal;';
+                        reasonEl.textContent = `🧠 ${winner.reason}`;
+                        wrap.append(nameEl, reasonEl);
+                        textSpan.appendChild(wrap);
                     } else {
-                        textSpan.innerHTML = `<span style="color: #e056fd;">🎯 ${nameText}</span>`;
+                        const nameEl = document.createElement('span');
+                        nameEl.style.color = '#e056fd';
+                        nameEl.textContent = `🎯 ${nameText}`;
+                        textSpan.appendChild(nameEl);
                     }
                 }
                 

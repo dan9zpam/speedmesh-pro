@@ -380,10 +380,10 @@ test('right-click deletes existing grade with dismissible confirmation and remov
 
     const ctxEv = () => new s.w.MouseEvent('contextmenu', { button: 2, bubbles: true, cancelable: true });
 
-    // 1. Empty cell -> right-click does nothing
+    // 1. Empty cell -> right-click suppresses browser menu and does not delete
     const emptyNotCancelled = s.w.document.getElementById('td-empty').firstElementChild.dispatchEvent(ctxEv());
     await s.flush(2);
-    assert.equal(emptyNotCancelled, true);
+    assert.equal(emptyNotCancelled, false);
     assert.equal(s.w.document.getElementById('mesh-delete-confirm-modal'), null);
     assert.equal(deleteCalls.length, 0);
 
@@ -493,10 +493,11 @@ test('batch delete mode selects multiple unlocked cells, deletes them with confi
     s.w.document.body.innerHTML = `
         <table><tbody>
             <tr>
-                <td><span>Петров Пётр</span></td>
+                <td id="b-name"><span>Петров Пётр</span></td>
                 <td id="b-1"><div data-test-id="markCell-20_31_10" data-disabled-by="NOT_DISABLED"><span>5</span></div></td>
                 <td id="b-2"><div data-test-id="markCell-20_32_10" data-disabled-by="NOT_DISABLED"><span>4</span><span>2</span></div></td>
                 <td id="b-lock"><div data-test-id="markCell-20_33_10" data-disabled-by="IS_MARK_CHANGE_ALLOWED"><span>3</span></div></td>
+                <td id="b-empty"><div data-test-id="markCell-20_34_10" data-disabled-by="NOT_DISABLED"></div></td>
             </tr>
         </tbody></table>`;
     s.w.sessionStorage.setItem('MESH_AUTH_HEADERS', JSON.stringify({
@@ -516,6 +517,39 @@ test('batch delete mode selects multiple unlocked cells, deletes them with confi
     assert.equal(s.w.document.querySelector('#b-1 [data-test-id]').classList.contains('mesh-batch-del-selected'), true);
     assert.equal(s.w.document.querySelector('#b-2 [data-test-id]').classList.contains('mesh-batch-del-selected'), true);
     assert.equal(s.w.document.querySelector('#b-lock [data-test-id]').classList.contains('mesh-batch-del-selected'), false);
+    assert.equal(s.w.document.getElementById('mesh-batch-del-count').textContent, '2');
+
+    // ПКМ по выделенной ячейке в режиме удаления снимает выделение и не открывает диалог одиночного удаления
+    const ctxUnselect = new s.w.MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    s.w.document.querySelector('#b-2 span').dispatchEvent(ctxUnselect);
+    await s.flush(2);
+    assert.equal(ctxUnselect.defaultPrevented, true);
+    assert.equal(s.w.document.querySelector('#b-2 [data-test-id]').classList.contains('mesh-batch-del-selected'), false);
+    assert.equal(s.w.document.getElementById('mesh-batch-del-count').textContent, '1');
+    assert.equal(s.w.document.getElementById('mesh-delete-confirm-modal'), null);
+
+    // ПКМ по невыделенной ячейке, пустой ячейке оценок и текстовому узлу фантома тоже подавляет меню браузера, а по ФИО — нет
+    const ctxUnselected = new s.w.MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    s.w.document.querySelector('#b-lock span').dispatchEvent(ctxUnselected);
+    assert.equal(ctxUnselected.defaultPrevented, true);
+    assert.equal(s.w.document.getElementById('mesh-delete-confirm-modal'), null);
+
+    const ctxEmpty = new s.w.MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    s.w.document.getElementById('b-empty').dispatchEvent(ctxEmpty);
+    assert.equal(ctxEmpty.defaultPrevented, true);
+
+    const emptyPhText = s.w.document.querySelector('#b-empty .mesh-phantom-grade')?.firstChild;
+    assert.ok(emptyPhText, 'Phantom text node exists');
+    const ctxText = new s.w.MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    emptyPhText.dispatchEvent(ctxText);
+    assert.equal(ctxText.defaultPrevented, true);
+
+    const ctxName = new s.w.MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    s.w.document.querySelector('#b-name span').dispatchEvent(ctxName);
+    assert.equal(ctxName.defaultPrevented, false);
+
+    // Возвращаем выделение для проверки массового удаления
+    s.w.document.querySelector('#b-2 span').dispatchEvent(downLmb());
     assert.equal(s.w.document.getElementById('mesh-batch-del-count').textContent, '2');
 
     s.w.document.getElementById('mesh-batch-del-run').click();
@@ -751,10 +785,20 @@ test('Excel download creates a real XLSX and reports completion in the task cent
     assert.equal(s.w.document.querySelector('.mesh-task-row').dataset.status, 'done');
 });
 
-test('journal rescans do not reopen a task center closed by the user', t => {
+test('journal rescans show dock grade bar without forcing task center open', t => {
     const s = setup(t); s.load('task_center.js'); s.load('content.js');
     s.w.eval('drawRobotPanel(2)');
     const drawer = s.w.document.getElementById('mesh-task-drawer');
+    const slot = s.w.document.getElementById('mesh-dock-quick-slot');
+    const bar = s.w.document.getElementById('mesh-dock-grade-bar');
+    assert.equal(drawer.hidden, true);
+    assert.equal(slot.hidden, false);
+    assert.ok(bar);
+    assert.ok(bar.querySelector('#mesh-dock-send-btn'));
+    assert.ok(bar.querySelector('#mesh-dock-cp-btn'));
+    assert.ok(bar.querySelector('#mesh-dock-del-btn'));
+    assert.ok(bar.querySelector('#mesh-dock-reset-btn'));
+    s.w.MeshTasks.open();
     assert.equal(drawer.hidden, false);
     s.w.document.getElementById('mesh-task-close').click();
     s.w.eval('drawRobotPanel(2)');

@@ -98,7 +98,22 @@
             dock.style.cssText = 'position:fixed; bottom:24px; left:50%; transform:translateX(-50%); z-index:9999999; display:flex; align-items:flex-end; justify-content:center; gap:8px; pointer-events:none;';
             document.body.append(dock);
         }
+        if (!dock.querySelector('#mesh-dock-quick-slot')) {
+            const slot = document.createElement('div');
+            slot.id = 'mesh-dock-quick-slot';
+            slot.hidden = true;
+            dock.append(slot);
+        }
         return dock;
+    }
+
+    let quickSlotClearTimer = null;
+    function syncQuickSlotObscured() {
+        const slot = document.getElementById('mesh-dock-quick-slot');
+        if (!slot) return;
+        const aiPop = root?.querySelector('#mesh-ai-popover');
+        const obscured = Boolean((drawer && !drawer.hidden) || (aiPop && !aiPop.hidden));
+        slot.dataset.obscured = obscured ? 'true' : 'false';
     }
 
     let aiActions = cloneDefaultActions();
@@ -178,7 +193,91 @@
             #mesh-task-center button:focus-visible { outline:2px solid var(--mesh-tc-accent, #2563eb); outline-offset:2px; }
             #mesh-task-center button:disabled { cursor:default; opacity:.55; transform:none; }
 
-            .mesh-dock-actions { display:flex; align-items:center; gap:8px; }
+            .mesh-dock-actions { display:flex; align-items:center; gap:8px; flex-wrap:nowrap; }
+            #mesh-dock-quick-slot {
+                position:absolute; bottom:calc(100% + 14px); left:50%;
+                display:inline-flex; align-items:center; justify-content:center;
+                width:max-content; max-width:calc(100vw - 24px);
+                transform:translateX(-50%) translateY(0) scale(1);
+                opacity:1; visibility:visible; pointer-events:auto;
+                transition:opacity .22s cubic-bezier(.22, 1, .36, 1), transform .24s cubic-bezier(.22, 1, .36, 1), visibility .22s;
+                z-index:9999997;
+                font:12px/1 -apple-system,BlinkMacSystemFont,'SF Pro Text',system-ui,sans-serif;
+                color:var(--mesh-tc-text, #0f172a);
+            }
+            #mesh-dock-quick-slot * { box-sizing:border-box; }
+            #mesh-dock-quick-slot[hidden],
+            #mesh-dock-quick-slot[data-obscured="true"] {
+                display:inline-flex !important;
+                opacity:0; visibility:hidden; pointer-events:none;
+                transform:translateX(-50%) translateY(10px) scale(0.96);
+            }
+            #mesh-dock-grade-bar {
+                display:inline-flex; align-items:center; justify-content:center; flex-wrap:nowrap; gap:6px;
+                padding:4px 6px; border-radius:999px; max-width:100%;
+                border:1px solid var(--mesh-tc-glass-border, rgba(15, 23, 42, 0.14));
+                background:var(--mesh-tc-glass-bg, rgba(255, 255, 255, 0.74));
+                backdrop-filter:blur(12px) saturate(160%);
+                -webkit-backdrop-filter:blur(12px) saturate(160%);
+                color:var(--mesh-tc-text, #0f172a);
+                box-shadow:
+                    0 8px 26px var(--mesh-tc-shadow, rgba(15, 23, 42, 0.14)),
+                    inset 0 1px 0 var(--mesh-tc-glass-highlight, rgba(255, 255, 255, 0.92));
+            }
+            @media (max-width: 760px) {
+                #mesh-dock-grade-bar { flex-wrap:wrap; border-radius:18px; padding:6px; }
+            }
+            .mesh-dock-grade-badge {
+                display:inline-flex; align-items:center; justify-content:center;
+                min-width:22px; height:22px; padding:0 7px; border-radius:999px;
+                background:var(--mesh-tc-accent, #2563eb); color:#ffffff;
+                font-size:11px; font-weight:700; line-height:1; flex-shrink:0;
+            }
+            #mesh-dock-grade-bar button {
+                display:inline-flex; align-items:center; justify-content:center;
+                height:30px; padding:0 11px; border-radius:999px; cursor:pointer;
+                font:600 12px/1 -apple-system,BlinkMacSystemFont,'SF Pro Text',system-ui,sans-serif;
+                white-space:nowrap;
+                border:1px solid var(--mesh-tc-glass-border, rgba(15, 23, 42, 0.12));
+                background:var(--mesh-tc-glass-btn, rgba(255, 255, 255, 0.64));
+                color:var(--mesh-tc-btn-text, var(--mesh-tc-text, #0f172a));
+                box-shadow:inset 0 1px 0 var(--mesh-tc-glass-highlight, rgba(255, 255, 255, 0.85));
+                transition:background-color .16s ease, border-color .16s ease, transform .12s ease, filter .16s ease;
+            }
+            #mesh-dock-grade-bar button:hover {
+                background:var(--mesh-tc-glass-btn-hover, rgba(255, 255, 255, 0.92));
+                border-color:var(--mesh-tc-accent, #2563eb);
+            }
+            #mesh-dock-grade-bar button:active { transform:scale(0.98); }
+            #mesh-dock-grade-bar button:focus-visible { outline:2px solid var(--mesh-tc-accent, #2563eb); outline-offset:2px; }
+            #mesh-dock-grade-bar button:disabled { cursor:default; opacity:.55; transform:none; }
+            #mesh-dock-grade-bar button.mesh-dock-primary {
+                background:var(--mesh-tc-accent, #2563eb); color:#ffffff;
+                border-color:var(--mesh-tc-accent, #2563eb); box-shadow:none;
+            }
+            #mesh-dock-grade-bar button.mesh-dock-primary:hover {
+                background:var(--mesh-tc-accent, #2563eb); filter:brightness(1.08);
+            }
+            #mesh-dock-grade-bar button.mesh-dock-danger {
+                color:var(--mesh-tc-error, #dc2626);
+                border-color:rgba(220, 38, 38, 0.35);
+            }
+            #mesh-dock-grade-bar select {
+                display:inline-flex; align-items:center; justify-content:center;
+                height:30px; padding:0 8px; border-radius:999px;
+                font:600 12px/1 -apple-system,BlinkMacSystemFont,'SF Pro Text',system-ui,sans-serif;
+                cursor:pointer; outline:none; white-space:nowrap;
+                background:var(--mesh-tc-glass-btn, rgba(255, 255, 255, 0.64));
+                color:var(--mesh-tc-btn-text, var(--mesh-tc-text, #0f172a));
+                border:1px solid var(--mesh-tc-glass-border, rgba(15, 23, 42, 0.14));
+                transition:border-color .16s ease, background-color .16s ease;
+            }
+            #mesh-dock-grade-bar select:hover,
+            #mesh-dock-grade-bar select:focus-visible {
+                border-color:var(--mesh-tc-accent, #2563eb);
+            }
+            .mesh-dock-sep { width:1px; height:18px; background:var(--mesh-tc-glass-border, rgba(15, 23, 42, 0.16)); flex-shrink:0; margin:0 2px; }
+            .mesh-dock-grade-label { font-size:12px; font-weight:600; padding:0 6px; white-space:nowrap; }
             #mesh-task-center .mesh-dock-btn {
                 display:inline-flex; align-items:center; justify-content:center; height:36px; padding:0 15px;
                 border-radius:999px; font-size:12px; font-weight:600; line-height:1; white-space:nowrap;
@@ -1170,6 +1269,7 @@
                 renderQuickGrid();
                 setTimeout(() => aiInput?.focus(), 30);
             }
+            syncQuickSlotObscured();
         }
 
         async function runCompactQuestion(question) {
@@ -1716,6 +1816,7 @@
             if (aiPop) aiPop.hidden = true;
             if (aiBtn) aiBtn.setAttribute('aria-expanded', 'false');
         }
+        syncQuickSlotObscured();
     }
 
     function countAvailableControls() {
@@ -1906,6 +2007,27 @@
             ensureUI();
             if (panel && panel.parentElement !== controls) controls.append(panel);
             refresh();
+        },
+        setDockQuickPanel(element) {
+            ensureUI();
+            const slot = ensureBottomDock().querySelector('#mesh-dock-quick-slot');
+            if (!slot) return;
+            clearTimeout(quickSlotClearTimer);
+            if (element) {
+                const wasHidden = slot.hidden;
+                if (element.parentElement !== slot) {
+                    slot.innerHTML = '';
+                    slot.append(element);
+                }
+                if (wasHidden) void slot.offsetWidth;
+                slot.hidden = false;
+                syncQuickSlotObscured();
+            } else {
+                slot.hidden = true;
+                quickSlotClearTimer = setTimeout(() => {
+                    if (slot.hidden) slot.innerHTML = '';
+                }, 240);
+            }
         },
         registerControl(id, element) {
             ensureUI();

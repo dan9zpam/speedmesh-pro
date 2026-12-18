@@ -129,23 +129,27 @@
     };
 
     chrome.storage.sync.get(['timerMode', 'customBellsText', 'timerNoteText', 'timerTheme'], (data) => {
-        if (data && data.timerMode !== undefined) isEnabled = data.timerMode;
+        if (data && data.timerMode !== undefined) {
+            isEnabled = data.timerMode;
+            const card = document.getElementById('mesh-timer-card');
+            if (card) card.style.display = isEnabled ? 'flex' : 'none';
+        }
         if (data && data.customBellsText) customSchedule = parseCustomSchedule(data.customBellsText);
         if (data && data.timerNoteText) timerNoteStr = data.timerNoteText;
         if (data && data.timerTheme) currentTheme = data.timerTheme;
     });
 
     chrome.runtime.onMessage.addListener((req) => {
-        if (req.action === "updateSettings" && req.settings.timerMode !== undefined) {
+        if (req && req.action === "updateSettings" && req.settings && req.settings.timerMode !== undefined) {
             isEnabled = req.settings.timerMode;
             const card = document.getElementById('mesh-timer-card');
             if (card) card.style.display = isEnabled ? 'flex' : 'none';
         }
-        if (req.action === "updateTimerData") {
+        if (req && req.action === "updateTimerData") {
             chrome.storage.sync.get(['customBellsText', 'timerNoteText', 'timerTheme'], (data) => {
-                customSchedule = parseCustomSchedule(data.customBellsText);
-                timerNoteStr = data.timerNoteText || "";
-                currentTheme = data.timerTheme || 'default';
+                customSchedule = parseCustomSchedule(data?.customBellsText);
+                timerNoteStr = data?.timerNoteText || "";
+                currentTheme = data?.timerTheme || 'default';
                 updateTimer(); 
             });
         }
@@ -156,11 +160,14 @@
         let lines = text.split('\n');
         let newSchedule = [];
         lines.forEach(line => {
-            let match = line.match(/(\d{1,2}:\d{2})\s*-\s*(\d{1,2}:\d{2})/);
+            let match = line.match(/(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})/);
             if (match) {
-                let s = match[1].split(':'); let e = match[2].split(':');
-                let startFmt = `${s[0].padStart(2, '0')}:${s[1].padStart(2, '0')}`;
-                let endFmt = `${e[0].padStart(2, '0')}:${e[1].padStart(2, '0')}`;
+                let sh = Number(match[1]), sm = Number(match[2]);
+                let eh = Number(match[3]), em = Number(match[4]);
+                if (sh > 23 || eh > 23 || sm > 59 || em > 59) return;
+                if (sh * 60 + sm >= eh * 60 + em) return;
+                let startFmt = `${String(sh).padStart(2, '0')}:${String(sm).padStart(2, '0')}`;
+                let endFmt = `${String(eh).padStart(2, '0')}:${String(em).padStart(2, '0')}`;
                 newSchedule.push({ type: 'lesson', start: startFmt, end: endFmt, title: 'Пара' });
             }
         });
@@ -169,7 +176,9 @@
         for (let i = 0; i < newSchedule.length; i++) {
             fullSchedule.push(newSchedule[i]);
             if (i < newSchedule.length - 1) {
-                fullSchedule.push({ type: 'break', start: newSchedule[i].end, end: newSchedule[i+1].start, title: 'Перемена' });
+                if (getMinutes(newSchedule[i].end) < getMinutes(newSchedule[i + 1].start)) {
+                    fullSchedule.push({ type: 'break', start: newSchedule[i].end, end: newSchedule[i+1].start, title: 'Перемена' });
+                }
             }
         }
         return fullSchedule;
@@ -284,7 +293,20 @@
                 btn.onmouseout = () => btn.style.opacity = '0.3';
                 btn.onclick = (e) => {
                     e.stopPropagation();
-                    panel.style.display = panel.style.display === 'none' ? 'flex' : 'none';
+                    const willOpen = panel.style.display === 'none';
+                    if (willOpen) {
+                        const rect = card.getBoundingClientRect();
+                        if (rect.top < 260) {
+                            panel.style.top = '110%';
+                            panel.style.bottom = 'auto';
+                        } else {
+                            panel.style.bottom = '110%';
+                            panel.style.top = 'auto';
+                        }
+                        panel.style.display = 'flex';
+                    } else {
+                        panel.style.display = 'none';
+                    }
                 };
             }
             
@@ -325,7 +347,8 @@
                     
                     customPrefs = {};
                     inner.style.zoom = '1.0';
-                    inner.style.borderRadius = `30px`;
+                    inner.style.borderRadius = `18px`;
+                    note.style.borderRadius = `12px`;
                     inner.style.backdropFilter = `blur(10px) saturate(180%)`;
                     updateTimer();
                 });
@@ -377,43 +400,75 @@
         };
 
         // Кастомная логика перетаскивания (без лишних кнопок)
-        let isDragging = false;
-        let startX, startY, initialX, initialY;
-        
         card.onmousedown = (e) => {
             if (e.target.closest('input, select, button, #mesh-timer-settings-btn, #mesh-timer-settings-panel')) return;
-            isDragging = true;
-            startX = e.clientX; startY = e.clientY;
+            dragState.active = true;
+            dragState.moved = false;
+            dragState.startX = e.clientX; dragState.startY = e.clientY;
             const rect = card.getBoundingClientRect();
-            initialX = rect.left; initialY = rect.top;
-            if (card.parentElement !== document.body) document.body.appendChild(card);
-            card.style.position = 'fixed';
-            card.style.transition = 'none'; // Убираем плавность при перетаскивании
-            card.style.transform = 'none';
-            card.style.left = initialX + 'px';
-            card.style.top = initialY + 'px';
+            dragState.initialX = rect.left; dragState.initialY = rect.top;
+        };
+
+        ensureGlobalTimerListeners();
+    }
+
+    const dragState = { active: false, moved: false, startX: 0, startY: 0, initialX: 0, initialY: 0 };
+    let globalTimerListenersBound = false;
+
+    function ensureGlobalTimerListeners() {
+        if (globalTimerListenersBound) return;
+        globalTimerListenersBound = true;
+
+        document.addEventListener('mousemove', (e) => {
+            if (!dragState.active) return;
+            const card = document.getElementById('mesh-timer-card');
+            if (!card) return;
+            const dx = e.clientX - dragState.startX;
+            const dy = e.clientY - dragState.startY;
+            if (!dragState.moved && Math.hypot(dx, dy) <= 4) return;
+            if (!dragState.moved) {
+                dragState.moved = true;
+                if (card.parentElement !== document.body) document.body.appendChild(card);
+                card.style.position = 'fixed';
+                card.style.transition = 'none';
+                card.style.transform = 'none';
+            }
+            const maxX = Math.max(0, window.innerWidth - card.offsetWidth);
+            const maxY = Math.max(0, window.innerHeight - card.offsetHeight);
+            card.style.left = Math.max(0, Math.min(maxX, dragState.initialX + dx)) + 'px';
+            card.style.top = Math.max(0, Math.min(maxY, dragState.initialY + dy)) + 'px';
             card.style.bottom = 'auto';
             card.style.right = 'auto';
-        };
-        
-        document.addEventListener('mousemove', (e) => {
-            if (!isDragging) return;
-            const dx = e.clientX - startX;
-            const dy = e.clientY - startY;
-            card.style.left = Math.max(0, Math.min(window.innerWidth - card.offsetWidth, initialX + dx)) + 'px';
-            card.style.top = Math.max(0, Math.min(window.innerHeight - card.offsetHeight, initialY + dy)) + 'px';
-            card.style.bottom = 'auto';
-            card.style.right = 'auto'; // Сбрасываем привязку к правому краю
         });
-        
+
         document.addEventListener('mouseup', () => {
-            if (isDragging) {
-                isDragging = false;
-                card.style.transition = '0.3s';
+            if (dragState.active) {
+                dragState.active = false;
+                const card = document.getElementById('mesh-timer-card');
+                if (card && dragState.moved) card.style.transition = '0.3s';
+                dragState.moved = false;
             }
         });
+
+        document.addEventListener('click', (e) => {
+            const panel = document.getElementById('mesh-timer-settings-panel');
+            if (!panel || panel.style.display === 'none') return;
+            if (!e.target.closest('#mesh-timer-settings-panel, #mesh-timer-settings-btn')) {
+                panel.style.display = 'none';
+            }
+        });
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key !== 'Escape') return;
+            const panel = document.getElementById('mesh-timer-settings-panel');
+            if (panel && panel.style.display !== 'none') panel.style.display = 'none';
+        });
+
         // Start in the bottom-center dock on each page load; dragging is session-only.
         window.addEventListener('resize', () => {
+            const dock = document.getElementById('mesh-bottom-dock');
+            const card = document.getElementById('mesh-timer-card');
+            if (!card) return;
             if (dock && card.parentElement !== dock) dock.appendChild(card);
             card.style.position = 'relative';
             card.style.left = 'auto';
@@ -422,8 +477,6 @@
             card.style.bottom = 'auto';
             card.style.transform = 'none';
         });
-
-        
     }
 
     function updateTimer() {
