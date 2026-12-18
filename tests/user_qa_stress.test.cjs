@@ -38,7 +38,7 @@ function makeChromeStub(overrides = {}) {
             runtime: {
                 id: 'qa-stress',
                 getURL: (file) => '/' + file,
-                getManifest: () => ({ version: '3.7.0' }),
+                getManifest: () => ({ version: '3.8.0' }),
                 onMessage: { addListener: (fn) => messageListeners.push(fn) },
                 sendMessage: async (msg) => {
                     if (overrides.onSendMessage) return overrides.onSendMessage(msg);
@@ -256,7 +256,7 @@ test('popup: showToast escapes HTML, renderCleanup handles missing nextAt, rende
 
     runScript('popup.js', dom, {
         chrome,
-        fetch: async () => ({ json: async () => ({ version: '3.7.0' }) }),
+        fetch: async () => ({ json: async () => ({ version: '3.8.0' }) }),
         confirm: () => true,
         alert: () => {}
     });
