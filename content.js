@@ -112,6 +112,8 @@ let initInterval = setInterval(() => {
                 if (data.autoGrader !== undefined) extSettings.autoGrader = data.autoGrader;
                 if (data.highlightGrades !== undefined) extSettings.highlightGrades = data.highlightGrades;
             }
+            if (extSettings.highlightGrades) colorizeAverageGrades();
+            else clearColoredAverageGrades();
         });
         
         let speedmeshDebounceTimer = null;
@@ -123,6 +125,7 @@ let initInterval = setInterval(() => {
                 if (!isRobotActive) {
                     if (window.location.href.includes('/journal') && isAbsenceModeActive()) {
                         removePhantomsAndPanel();
+                        colorizeAverageGrades();
                         return;
                     }
                     runCoreLogic();
@@ -783,9 +786,14 @@ window.MeshTasks?.setHistoryUndoHandler?.(async (entry) => {
 function clearColoredAverageGrades() {
     document.querySelectorAll('[data-mesh-colored]').forEach(cell => {
         delete cell.dataset.meshColored;
+        cell.style.removeProperty('--mesh-avg-color');
         const target = cell.querySelector('div, span') || cell;
         target.style.removeProperty('color');
         target.style.removeProperty('font-weight');
+        cell.querySelectorAll('div, span').forEach(el => {
+            el.style.removeProperty('color');
+            el.style.removeProperty('font-weight');
+        });
     });
 }
 
@@ -793,18 +801,29 @@ function colorizeAverageGrades() {
     if (!extSettings.highlightGrades || !location.pathname.includes('/journal')) return;
     document.querySelectorAll('td, [role="cell"], [role="gridcell"]').forEach(cell => {
         const text = (cell.textContent || '').trim();
-        if (cell.dataset.meshColored === text) return;
+        const target = cell.querySelector('div, span') || cell;
         if (/^[2-5][.,]\d{1,2}$/.test(text)) {
             let fAvg = parseFloat(text.replace(',', '.'));
             let color = '#c0392b'; 
             if (fAvg >= 4.5) color = '#27ae60'; else if (fAvg >= 3.5) color = '#3498db'; else if (fAvg >= 2.5) color = '#f39c12'; 
-            let target = cell.querySelector('div, span') || cell;
+            const hasDarkText = cell.hasAttribute('data-mesh-dark-text') || Boolean(cell.querySelector('[data-mesh-dark-text]'));
+            if (
+                cell.dataset.meshColored === text &&
+                cell.style.getPropertyValue('--mesh-avg-color') === color &&
+                Boolean(target.style.color) &&
+                !hasDarkText
+            ) {
+                return;
+            }
+            cell.style.setProperty('--mesh-avg-color', color);
+            if (cell.hasAttribute('data-mesh-dark-text')) cell.removeAttribute('data-mesh-dark-text');
+            cell.querySelectorAll('[data-mesh-dark-text]').forEach(el => el.removeAttribute('data-mesh-dark-text'));
             target.style.setProperty('color', color, 'important');
             target.style.setProperty('font-weight', 'bold', 'important');
             cell.dataset.meshColored = text;
         } else if (cell.dataset.meshColored) {
             delete cell.dataset.meshColored;
-            let target = cell.querySelector('div, span') || cell;
+            cell.style.removeProperty('--mesh-avg-color');
             target.style.removeProperty('color');
             target.style.removeProperty('font-weight');
         }
@@ -1101,6 +1120,11 @@ function injectMainCSS() {
     if (document.getElementById('mesh-injected-styles')) return;
     const style = document.createElement('style'); style.id = 'mesh-injected-styles';
     style.innerHTML = `
+        [data-mesh-colored][style*="--mesh-avg-color"][data-mesh-colored][data-mesh-colored],
+        [data-mesh-colored][style*="--mesh-avg-color"][data-mesh-colored][data-mesh-colored] * {
+            color: var(--mesh-avg-color) !important;
+            font-weight: bold !important;
+        }
         .mesh-phantom-grade { background-color: #3498db !important; color: white !important; border-radius: 4px !important; padding: 3px 7px !important; font-weight: bold !important; font-size: 11px !important; box-shadow: 0 0 10px rgba(52, 152, 219, 0.6) !important; position: absolute !important; top: 50% !important; left: 50% !important; transform: translate(-50%, -50%) !important; z-index: 10 !important; cursor: pointer; user-select: none; }
         .mesh-phantom-grade:hover { transform: translate(-50%, -50%) scale(1.15) !important; }
         .mesh-phantom-extra { top: 2px !important; right: 2px !important; left: auto !important; transform: none !important; padding: 1px 5px !important; font-size: 10px !important; line-height: 1.2 !important; }

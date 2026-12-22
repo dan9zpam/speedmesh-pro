@@ -441,3 +441,24 @@ test('themes apply only on /spo/ pages and leave /help/ and /mcrpo/crm/ untouche
     assert.equal(crmEnv.document.getElementById('mesh-theme-preset-styles').innerHTML, '');
     crmEnv.dom.window.close();
 });
+
+test('minecraftFont experimental toggle injects and removes SpeedmeshMinecraft styles only on /spo/', () => {
+    const env = setup('default', 'https://school.mos.ru/spo/journal');
+    assert.equal(env.document.getElementById('mesh-minecraft-font-styles'), null);
+
+    env.sendMessage({ action: 'updateSettings', settings: { minecraftFont: true } });
+    const mcStyle = env.document.getElementById('mesh-minecraft-font-styles');
+    assert.ok(mcStyle, 'Minecraft font style should be injected when enabled on /spo/');
+    assert.ok(mcStyle.innerHTML.includes('SpeedmeshMinecraft'));
+    assert.ok(mcStyle.innerHTML.includes('monocraft-regular.ttf'));
+    assert.ok(!mcStyle.innerHTML.includes('-webkit-font-smoothing: none'));
+
+    env.sendMessage({ action: 'updateSettings', settings: { minecraftFont: false } });
+    assert.equal(env.document.getElementById('mesh-minecraft-font-styles'), null);
+    env.dom.window.close();
+
+    const helpEnv = setup('default', 'https://school.mos.ru/help/');
+    helpEnv.sendMessage({ action: 'updateSettings', settings: { minecraftFont: true } });
+    assert.equal(helpEnv.document.getElementById('mesh-minecraft-font-styles'), null);
+    helpEnv.dom.window.close();
+});

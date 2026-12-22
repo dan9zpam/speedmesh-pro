@@ -77,7 +77,9 @@
         "ktp_interceptor.js",
         "api_spy.js",
         "guide.html",
-        "ghost_mode.js"
+        "ghost_mode.js",
+        "fonts/monocraft-regular.ttf",
+        "fonts/monocraft-bold.ttf"
       ],
       "matches": [
         "*://school.mos.ru/*"

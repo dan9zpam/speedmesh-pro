@@ -487,6 +487,8 @@
         [data-mesh-dark-text="1"][data-mesh-dark-text="1"][data-mesh-dark-text="1"] { color: ${p.text} !important; }
         [data-mesh-dark-text="muted"][data-mesh-dark-text="muted"][data-mesh-dark-text="muted"] { color: ${p.muted} !important; }
         [data-mesh-dark-text="accent"][data-mesh-dark-text="accent"][data-mesh-dark-text="accent"] { color: ${p.accent} !important; }
+        [data-mesh-colored][style*="--mesh-avg-color"][data-mesh-colored][data-mesh-colored],
+        [data-mesh-colored][style*="--mesh-avg-color"][data-mesh-colored][data-mesh-colored] * { color: var(--mesh-avg-color) !important; font-weight: bold !important; }
         [data-mesh-dark-border="1"][data-mesh-dark-border="1"][data-mesh-dark-border="1"] { border-color: ${p.border} !important; }
         [data-mesh-dark-border="accent"][data-mesh-dark-border="accent"][data-mesh-dark-border="accent"] { border-color: ${p.accent} !important; }
         aside a, nav a {
@@ -1472,15 +1474,66 @@
         }
     }
 
+    let minecraftFontEnabled = false;
+
+    function getExtensionResourceUrl(relPath) {
+        if (typeof chrome !== 'undefined' && chrome.runtime && typeof chrome.runtime.getURL === 'function') {
+            return chrome.runtime.getURL(relPath);
+        }
+        return relPath;
+    }
+
+    function applyMinecraftFont(enabled) {
+        minecraftFontEnabled = Boolean(enabled);
+        const existing = document.getElementById('mesh-minecraft-font-styles');
+        if (!minecraftFontEnabled || !isSpoPath()) {
+            if (existing) existing.remove();
+            return;
+        }
+        const styleEl = existing || document.createElement('style');
+        styleEl.id = 'mesh-minecraft-font-styles';
+        const regUrl = getExtensionResourceUrl('fonts/monocraft-regular.ttf');
+        const boldUrl = getExtensionResourceUrl('fonts/monocraft-bold.ttf');
+        styleEl.innerHTML = `
+            @font-face {
+                font-family: 'SpeedmeshMinecraft';
+                font-style: normal;
+                font-weight: 400;
+                font-display: swap;
+                src: url('${regUrl}') format('truetype');
+            }
+            @font-face {
+                font-family: 'SpeedmeshMinecraft';
+                font-style: normal;
+                font-weight: 700;
+                font-display: swap;
+                src: url('${boldUrl}') format('truetype');
+            }
+            html, body, body *:not(.anticon):not(.anticon *):not([class*="icon"]):not(svg):not(svg *):not(code):not(pre) {
+                font-family: 'SpeedmeshMinecraft', monospace !important;
+                font-variant-ligatures: none !important;
+                -webkit-font-smoothing: antialiased !important;
+            }
+        `;
+        const styleParent = document.head || document.documentElement;
+        if (styleParent && styleEl.parentNode !== styleParent) {
+            styleParent.appendChild(styleEl);
+        }
+    }
+
     // Применяем сохраненную тему при загрузке
-    chrome.storage.sync.get(['activeTheme'], (data) => {
+    chrome.storage.sync.get(['activeTheme', 'minecraftFont'], (data) => {
         applyTheme(data.activeTheme || 'default');
+        applyMinecraftFont(Boolean(data.minecraftFont));
     });
 
     // Слушаем сигналы из popup-меню
     chrome.runtime.onMessage.addListener((req) => {
         if (req.action === "updateTheme") {
             applyTheme(req.theme);
+        }
+        if (req.action === "updateSettings" && req.settings && req.settings.minecraftFont !== undefined) {
+            applyMinecraftFont(Boolean(req.settings.minecraftFont));
         }
     });
 
@@ -1489,7 +1542,12 @@
         if (!document.body) return;
         if (!isSpoPath()) {
             if (currentThemeKey !== 'default') applyTheme('default');
+            const mcStyle = document.getElementById('mesh-minecraft-font-styles');
+            if (mcStyle) mcStyle.remove();
             return;
+        }
+        if (minecraftFontEnabled && !document.getElementById('mesh-minecraft-font-styles')) {
+            applyMinecraftFont(true);
         }
         const styleEl = document.getElementById('mesh-theme-preset-styles');
         if (!styleEl || currentThemeKey === 'default') {

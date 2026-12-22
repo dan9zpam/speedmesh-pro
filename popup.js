@@ -114,7 +114,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const toggles = [
         'autoGrader', 'highlightGrades', 'ktpModule', 'calcAttendance', 'visitsScanner', 'calculatorMode', 'stickyMode', 
-        'speedUp', 'apiSpyMode', 'architectMode', 'randomizerMode', 
+        'speedUp', 'minecraftFont', 'apiSpyMode', 'architectMode', 'randomizerMode', 
         'timerMode', 'ghostMode'
     ];
 
@@ -132,7 +132,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         toggles.forEach(key => {
             if (uiElements[key]) {
-                const defaultState = ['speedUp', 'apiSpyMode', 'architectMode', 'ghostMode'].includes(key) ? false : true;
+                const defaultState = ['speedUp', 'apiSpyMode', 'architectMode', 'ghostMode', 'minecraftFont'].includes(key) ? false : true;
                 uiElements[key].checked = data[key] !== undefined ? data[key] : defaultState;
             }
         });

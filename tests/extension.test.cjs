@@ -967,6 +967,36 @@ test('colorizeAverageGrades recolors cell when React updates average from 5,00 t
     assert.equal(div.style.color, 'rgb(243, 156, 18)'); // orange for 3,00
 });
 
+test('colorizeAverageGrades restores color when React wipes inner styles or theme stamps data-mesh-dark-text, and clearColoredAverageGrades cleans up', async t => {
+    const s = setup(t);
+    s.w.document.body.innerHTML = '<table><tr><td>Иванов Иван</td><td id="avg-td"><div><span>5,00</span></div></td></tr></table>';
+    s.load('task_center.js'); s.load('content.js'); s.tick(50);
+    const td = s.w.document.getElementById('avg-td');
+
+    // 1. React replaces inner node / wipes inline color while dataset.meshColored stays '5,00'
+    td.innerHTML = '<div><span>5,00</span></div>';
+    assert.equal(td.dataset.meshColored, '5,00');
+    assert.equal(td.querySelector('div').style.color, '');
+    s.w.eval('colorizeAverageGrades()');
+    assert.equal(td.querySelector('div').style.color, 'rgb(39, 174, 96)');
+    assert.equal(td.style.getPropertyValue('--mesh-avg-color'), '#27ae60');
+
+    // 2. Adaptive theme stamps data-mesh-dark-text="1" on td, div, span
+    td.setAttribute('data-mesh-dark-text', '1');
+    td.querySelector('div').setAttribute('data-mesh-dark-text', '1');
+    td.querySelector('span').setAttribute('data-mesh-dark-text', '1');
+    s.w.eval('colorizeAverageGrades()');
+    assert.equal(td.hasAttribute('data-mesh-dark-text'), false);
+    assert.equal(td.querySelector('[data-mesh-dark-text]'), null);
+    assert.equal(td.style.getPropertyValue('--mesh-avg-color'), '#27ae60');
+
+    // 3. clearColoredAverageGrades cleans up dataset, CSS variable, and inline styles
+    s.w.eval('clearColoredAverageGrades()');
+    assert.equal(td.dataset.meshColored, undefined);
+    assert.equal(td.style.getPropertyValue('--mesh-avg-color'), '');
+    assert.equal(td.querySelector('div').style.color, '');
+});
+
 test('students with fewer than 4 grades show an exclamation badge next to their name without polluting textContent', async t => {
     const s = setup(t);
     s.w.document.body.innerHTML = `<table>
