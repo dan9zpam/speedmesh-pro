@@ -92,15 +92,57 @@
         }[char]));
     }
 
-    function getApiErrorMessage(response) {
-        if (response.err) return response.err;
-        if (!response.text) return 'Сервер не вернул описание ошибки';
+    function sanitizeServerResponse(rawText) {
+        if (rawText === null || rawText === undefined) return 'Сервер не вернул описание ошибки';
+        const str = String(rawText).trim();
+        if (!str) return 'Сервер не вернул описание ошибки';
         try {
-            const data = JSON.parse(response.text);
-            const message = data.message || data.error_text || data.error;
-            return typeof message === 'string' ? message : response.text;
-        } catch(e) {
-            return response.text;
+            const data = JSON.parse(str);
+            if (data && typeof data === 'object') {
+                const message = data.message || data.error_text || data.error;
+                if (typeof message === 'string' && message.trim()) {
+                    return message.replace(/\s+/g, ' ').trim().slice(0, 300);
+                }
+            }
+        } catch(e) {}
+        if (/<(!doctype|html|head|body)/i.test(str)) {
+            const titleMatch = str.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+            if (titleMatch && titleMatch[1]) {
+                const titleText = titleMatch[1].replace(/\s+/g, ' ').trim();
+                if (titleText) return titleText.slice(0, 240);
+            }
+            const stripped = str
+                .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+                .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+                .replace(/<[^>]+>/g, ' ')
+                .replace(/\s+/g, ' ')
+                .trim();
+            return (stripped || 'HTML-страница ошибки сервера').slice(0, 240);
+        }
+        return str.replace(/\s+/g, ' ').trim().slice(0, 300);
+    }
+
+    function getApiErrorMessage(response) {
+        if (!response) return 'Сервер не вернул описание ошибки';
+        return sanitizeServerResponse(response.err || response.text);
+    }
+
+    function isRetryableKtpError(response) {
+        if (!response || response.ok) return false;
+        const s = response.status;
+        if (s === 504 || s === 502 || s === 503 || s === 429 || s === 'Network Error') return true;
+        if (s === 400 && /в данный момент происходит пересч[её]т/i.test(response.text || '')) return true;
+        return false;
+    }
+
+    async function apiRequestWithRetry(planId, action, { maxRetries = 2, baseDelayMs = 4000, onRetry, isCancelled } = {}) {
+        for (let attempt = 0; attempt <= maxRetries; attempt++) {
+            const res = await apiRequest(planId, action);
+            if (res.ok || !isRetryableKtpError(res) || attempt >= maxRetries || isCancelled?.()) {
+                return { ...res, attempts: attempt + 1 };
+            }
+            onRetry?.(attempt + 1, maxRetries, res);
+            await sleep(baseDelayMs * (attempt + 1));
         }
     }
 
@@ -193,7 +235,9 @@
                 row.scrollIntoView({ behavior: 'smooth', block: 'center' });
                 row.style.backgroundColor = "rgba(52, 152, 219, 0.2)";
             }
-            const planNumber = listNumber === null ? 'КТП' : `КТП № ${listNumber} из ${ids.length}`;
+            const planNumber = listNumber === null
+                ? `КТП № ${i + 1} из ${orderedIds.length} (ID: ${planId})`
+                : `КТП № ${listNumber} из ${orderedIds.length} (ID: ${planId})`;
             const planDetails = { ...(details[planId] || {}) };
             if (row) {
                 const cells = Array.from(row.cells);
@@ -203,16 +247,33 @@
                 if (!planDetails.course && cells[3]?.innerText.trim()) planDetails.course = cells[3].innerText.trim();
             }
             const detailsText = Object.entries(planDetails)
-                .map(([key, value]) => `${{ group: 'Группа', discipline: 'Дисциплина', specialty: 'Специальность', course: 'Курс' }[key] || key}: ${value}`)
+                .map(([key, value]) => `${{ name: 'Название', group: 'Группа', discipline: 'Дисциплина', specialty: 'Специальность', course: 'Курс' }[key] || key}: ${value}`)
                 .join('; ');
 
+            const retryDelayMs = Number(window.__MESH_KTP_RETRY_DELAY_MS__) || 4000;
             panel.innerHTML = `<div style="text-align:center; font-size:14px;">КТП <b>${i+1} из ${ids.length}</b><br><span style="color:#f39c12;">⏳ Достроение...</span></div>`;
-            let r1 = await apiRequest(planId, 'finish');
-            await sleep(600);
+            let r1 = await apiRequestWithRetry(planId, 'finish', {
+                maxRetries: 2,
+                baseDelayMs: retryDelayMs,
+                isCancelled: () => Boolean(task?.cancelled),
+                onRetry: (attempt, max, res) => {
+                    panel.innerHTML = `<div style="text-align:center; font-size:14px;">КТП <b>${i+1} из ${ids.length}</b><br><span style="color:#f39c12;">⏳ Повтор достроения (${attempt}/${max}, код ${res.status})...</span></div>`;
+                    task?.update({ message: `КТП ${i + 1} из ${ids.length}: повтор достроения (${attempt}/${max})` });
+                }
+            });
+            await sleep(r1.status === 504 ? Math.min(3000, retryDelayMs) : 600);
 
             panel.innerHTML = `<div style="text-align:center; font-size:14px;">КТП <b>${i+1} из ${ids.length}</b><br><span style="color:#3498db;">⏳ Пересчет...</span></div>`;
             task?.update({ message: `КТП ${i + 1} из ${ids.length}: пересчёт` });
-            let r2 = await apiRequest(planId, 'recalc');
+            let r2 = await apiRequestWithRetry(planId, 'recalc', {
+                maxRetries: 2,
+                baseDelayMs: retryDelayMs,
+                isCancelled: () => Boolean(task?.cancelled),
+                onRetry: (attempt, max, res) => {
+                    panel.innerHTML = `<div style="text-align:center; font-size:14px;">КТП <b>${i+1} из ${ids.length}</b><br><span style="color:#3498db;">⏳ Повтор пересчёта (${attempt}/${max}, код ${res.status})...</span></div>`;
+                    task?.update({ message: `КТП ${i + 1} из ${ids.length}: повтор пересчёта (${attempt}/${max})` });
+                }
+            });
 
             let logMsg = `=======================================\n${planNumber}\n`;
             logMsg += detailsText ? `Данные КТП: ${detailsText}\n` : `Дополнительные сведения о КТП не найдены\n`;
@@ -229,12 +290,12 @@
                 if (!r1.ok) {
                     const message = getApiErrorMessage(r1);
                     errorMessages.push(`Достроение (${r1.status}): ${message}`);
-                    logMsg += `[Достроение] Статус: ${r1.status}. Ответ сервера: ${r1.text || r1.err}\n`;
+                    logMsg += `[Достроение] Статус: ${r1.status}. Ответ сервера: ${sanitizeServerResponse(r1.text || r1.err)}\n`;
                 }
                 if (!r2.ok) {
                     const message = getApiErrorMessage(r2);
                     errorMessages.push(`Пересчет (${r2.status}): ${message}`);
-                    logMsg += `[Пересчет] Статус: ${r2.status}. Ответ сервера: ${r2.text || r2.err}\n`;
+                    logMsg += `[Пересчет] Статус: ${r2.status}. Ответ сервера: ${sanitizeServerResponse(r2.text || r2.err)}\n`;
                 }
                 failedPlans.push({ planNumber, detailsText, errorMessages });
                 
@@ -377,4 +438,5 @@
     }
 
     window.MeshKtpImport = { parseKtpTopicsText, applyKtpTopicsToInputs };
+    window.MeshKtpHelpers = { sanitizeServerResponse, isRetryableKtpError };
 })();

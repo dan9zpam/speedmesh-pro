@@ -220,9 +220,71 @@ test('KTP interceptor replaces visited lists and keeps IDs on detail responses',
         return JSON.parse(s.w.sessionStorage.getItem('MESH_KTP_IDS'));
     };
     assert.deepEqual(await request([{ id: 1 }, { id: 2 }]), [1, 2]);
-    assert.deepEqual(await request({ items: [{ id: 3 }] }), [3]);
+    assert.deepEqual(await request({ items: [{ id: 3, name: 'План 3', discipline_name: 'Информатика', group_name: 'ИСП2311' }] }), [3]);
+    const details = JSON.parse(s.w.sessionStorage.getItem('MESH_KTP_DETAILS'));
+    assert.deepEqual(details['3'], { name: 'План 3', discipline: 'Информатика', group: 'ИСП2311' });
     assert.deepEqual(await request({ id: 3, name: 'Details' }), [3]);
     assert.deepEqual(await request({ items: [] }), []);
+});
+
+test('KTP retries 504/400 recalc errors, succeeds on retry, and strips huge HTML/base64 from logs', async t => {
+    const s = setup(t, 'https://school.mos.ru/planning/programs');
+    s.w.__MESH_KTP_RETRY_DELAY_MS__ = 10;
+    s.w.sessionStorage.setItem('MESH_KTP_IDS', '[42,99]');
+    s.w.sessionStorage.setItem('MESH_KTP_DETAILS', JSON.stringify({
+        '42': { discipline: 'Базы данных', group: 'ИСП2311' },
+        '99': { discipline: 'Алгоритмы', group: 'ИСП2312' }
+    }));
+    s.load('ktp.js'); s.tick(500); await s.flush();
+
+    let finish42 = 0, recalc42 = 0;
+    const html504 = '<!DOCTYPE html><html><head><title>Сервисы МЭШ временно недоступны</title></head><body><img src="data:image/png;base64,AAAA"></body></html>';
+    s.w.fetch = async url => {
+        s.requests.push(url);
+        if (url.includes('/42/finish')) {
+            finish42++;
+            return finish42 === 1
+                ? { ok: false, status: 504, text: async () => html504 }
+                : { ok: true, status: 200, text: async () => '{}' };
+        }
+        if (url.includes('/42/recalc')) {
+            recalc42++;
+            return recalc42 === 1
+                ? { ok: false, status: 400, text: async () => JSON.stringify({ message: 'В данный момент происходит пересчет календарного плана' }) }
+                : { ok: true, status: 201, text: async () => '{}' };
+        }
+        if (url.includes('/99/finish')) return { ok: false, status: 504, text: async () => html504 };
+        if (url.includes('/99/recalc')) return { ok: false, status: 400, text: async () => JSON.stringify({ message: 'В данный момент происходит пересчет календарного плана' }) };
+        return { ok: true, status: 200, text: async () => '{}' };
+    };
+
+    let exportedBlob;
+    s.w.URL.createObjectURL = blob => { exportedBlob = blob; return 'blob:https://school.mos.ru/ktp-log'; };
+    s.w.URL.revokeObjectURL = () => {};
+    s.w.HTMLAnchorElement.prototype.click = () => {};
+
+    s.w.document.getElementById('ktp-btn-run').click();
+    await s.flush(40);
+
+    assert.equal(finish42, 2);
+    assert.equal(recalc42, 2);
+    const panel = s.w.document.getElementById('mesh-ktp-panel');
+    assert.ok(panel.textContent.includes('Успешно: 1 | Ошибок: 1'));
+    assert.ok(panel.textContent.includes('ID: 99'));
+    assert.ok(panel.textContent.includes('Алгоритмы'));
+
+    panel.querySelector('#ktp-btn-log').click();
+    const logText = await new Promise((resolve, reject) => {
+        const reader = new s.w.FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsText(exportedBlob);
+    });
+    assert.ok(logText.includes('ID: 42'));
+    assert.ok(logText.includes('ID: 99'));
+    assert.ok(logText.includes('Сервисы МЭШ временно недоступны'));
+    assert.equal(logText.includes('<html'), false);
+    assert.equal(logText.includes('data:image/png;base64'), false);
 });
 
 test('summary CSV export preserves names, decimal separators and quoted headers', async t => {
