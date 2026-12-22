@@ -225,23 +225,60 @@
         }
     });
 
+    function ensureAbsenceRiskStyles() {
+        if (document.getElementById('mesh-absence-risk-styles')) return;
+        const style = document.createElement('style');
+        style.id = 'mesh-absence-risk-styles';
+        style.textContent = '.mesh-absence-risk-cell { box-shadow: inset 3px 0 0 #ef4444 !important; }';
+        (document.head || document.documentElement).appendChild(style);
+    }
+
+    function isMarkCell(cell) {
+        if (!cell) return false;
+        const comp = cell.getAttribute('data-test-component') || '';
+        const testId = cell.getAttribute('data-test-id') || '';
+        if (comp.includes('markCell') || testId.includes('markCell')) return true;
+        return Boolean(cell.querySelector('[data-test-component*="markCell"], [data-test-id*="markCell"]'));
+    }
+
+    function resolveNameCellForRow(row) {
+        const firstCell = row.querySelector('td:first-child, [role="rowheader"]');
+        if (firstCell && !isMarkCell(firstCell)) return firstCell;
+
+        const rowKey = row.getAttribute('data-row-key');
+        if (!rowKey) return null;
+        const escapedKey = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+            ? CSS.escape(rowKey)
+            : rowKey.replace(/["\\]/g, '\\$&');
+        const pairedRows = document.querySelectorAll(`tr[data-row-key="${escapedKey}"], [role="row"][data-row-key="${escapedKey}"]`);
+        for (const candidateRow of pairedRows) {
+            if (candidateRow === row) continue;
+            const candidateCell = candidateRow.querySelector('td:first-child, [role="rowheader"]');
+            if (candidateCell && !isMarkCell(candidateCell)) return candidateCell;
+        }
+        return null;
+    }
+
     function highlightAbsenceRiskRows() {
         document.querySelectorAll('.mesh-absence-risk-badge').forEach(el => el.remove());
+        document.querySelectorAll('.mesh-absence-risk-cell').forEach(el => {
+            el.classList.remove('mesh-absence-risk-cell');
+            delete el.dataset.absenceRiskHours;
+        });
         if (!isEnabled || !location.pathname.includes('/journal')) return;
+
+        ensureAbsenceRiskStyles();
 
         document.querySelectorAll('tr, [role="row"]').forEach(row => {
             if (row.closest('thead, .ant-table-thead')) return;
-            const nameCell = row.querySelector('td:first-child, [role="rowheader"]');
-            if (!nameCell) return;
+            const nameCell = resolveNameCellForRow(row);
+            if (!nameCell || isMarkCell(nameCell)) return;
             const stats = parseStudentRow(row, nameCell);
             if (!stats.isRedZone) return;
 
-            const badge = document.createElement('span');
-            badge.className = 'mesh-absence-risk-badge';
-            badge.textContent = `${stats.unexcusedHours}ч н`;
-            badge.title = `Неуважительные пропуски: ${stats.n} пар (${stats.unexcusedHours} ак. ч., ${stats.unexcusedPct}%)`;
-            badge.style.cssText = 'display:inline-flex;align-items:center;margin-left:6px;padding:1px 6px;border-radius:999px;font-size:10px;font-weight:700;background:rgba(239,68,68,0.16);color:#ef4444;border:1px solid rgba(239,68,68,0.38);vertical-align:middle;';
-            nameCell.appendChild(badge);
+            nameCell.classList.add('mesh-absence-risk-cell');
+            nameCell.dataset.absenceRiskHours = String(stats.unexcusedHours);
+            nameCell.title = `Неуважительные пропуски: ${stats.n} пар (${stats.unexcusedHours} ак. ч., ${stats.unexcusedPct}%)`;
         });
     }
 

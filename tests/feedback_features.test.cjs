@@ -213,9 +213,40 @@ test('absences.js: computes academic hours (н vs б), unexcused %, and highligh
     assert.equal(stats.unexcusedPct, 60);
     assert.equal(stats.isRedZone, true);
 
-    const badge = row.querySelector('.mesh-absence-risk-badge');
-    assert.ok(badge, 'Red zone badge must be rendered');
-    assert.equal(badge.textContent, '6ч н');
+    const nameCell = row.querySelector('td:first-child');
+    assert.ok(nameCell.classList.contains('mesh-absence-risk-cell'), 'Red zone name cell must be highlighted via CSS class');
+    assert.equal(nameCell.dataset.absenceRiskHours, '6');
+    assert.equal(row.querySelector('.mesh-absence-risk-badge'), null);
+});
+
+test('absences.js: split-table highlights left student name cell via data-row-key without touching markCell', () => {
+    const dom = new JSDOM(`<!doctype html><html><body>
+        <table><tbody>
+            <tr data-row-key="student-42">
+                <td id="left-name-cell"><span title="Петров Пётр">Петров Пётр</span></td>
+            </tr>
+        </tbody></table>
+        <table><tbody>
+            <tr data-row-key="student-42">
+                <td id="first-mark-cell" data-test-component="markCell-42_1">н</td>
+                <td data-test-component="markCell-42_2">н</td>
+                <td data-test-component="markCell-42_3">н</td>
+                <td data-test-component="markCell-42_4"><span>5</span></td>
+            </tr>
+        </tbody></table>
+    </body></html>`, { url: 'https://school.mos.ru/spo/journal' });
+    const { window } = dom;
+    const { chrome } = makeChromeStub({ sync: { calcAttendance: true } });
+
+    runInDom('absences.js', dom, { chrome });
+    window.document.dispatchEvent(new window.Event('SpeedmeshDOMReady'));
+
+    const leftNameCell = window.document.getElementById('left-name-cell');
+    const firstMarkCell = window.document.getElementById('first-mark-cell');
+    assert.ok(leftNameCell.classList.contains('mesh-absence-risk-cell'));
+    assert.equal(leftNameCell.dataset.absenceRiskHours, '6');
+    assert.equal(firstMarkCell.classList.contains('mesh-absence-risk-cell'), false);
+    assert.equal(window.document.querySelector('.mesh-absence-risk-badge'), null);
 });
 
 test('task_center.js: builds valid .docx, supports HW templates, Ollama fallback, and 3-step onboarding', async () => {
