@@ -74,6 +74,11 @@
  .footer { text-align: center; font-size: 10px; color: var(--text-muted); padding: 8px 10px; border-top: 1px solid var(--border); background: var(--header-bg); }
  #toast { position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%) translateY(20px); background: var(--gradient-start); color: #fff; padding: 6px 14px; border-radius: 999px; font-size: 11px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity 0.2s, transform 0.2s; z-index: 99; }
  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+ .ai-status-bar { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+ .ai-chip { display: inline-flex; align-items: center; gap: 5px; font-size: 10px; font-weight: 600; padding: 3px 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text-muted); transition: color 0.2s, border-color 0.2s, background-color 0.2s; }
+ .ai-chip .ai-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-muted); opacity: 0.5; transition: background-color 0.2s, box-shadow 0.2s, opacity 0.2s; }
+ .ai-chip.active { color: #10b981; border-color: rgba(16, 185, 129, 0.55); background: rgba(16, 185, 129, 0.14); }
+ .ai-chip.active .ai-dot { background: #10b981; opacity: 1; box-shadow: 0 0 6px rgba(16, 185, 129, 0.8); }
  button:focus-visible, input:focus-visible + .slider, select:focus-visible { outline: 2px solid var(--gradient-start); outline-offset: 2px; }
  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
  </style>
@@ -81,12 +86,16 @@
 <body>
  <div class="header">
   <div class="header-top">
-   <h2>Speedmesh <span class="version-badge">v3.8.0</span></h2>
+   <h2>Speedmesh <span class="version-badge">v3.9.0</span></h2>
    <div class="top-buttons">
     <button id="btn-guide" class="top-btn">Справка</button>
     <button id="btn-trophies" class="top-btn">Награды</button>
     <button id="btn-rollback" class="top-btn" style="color: #ef4444; border-color: rgba(239, 68, 68, 0.35);">Откат</button>
    </div>
+  </div>
+  <div class="ai-status-bar" id="aiStatusBar" aria-live="polite">
+   <span class="ai-chip" id="aiChipNano"><span class="ai-dot"></span>Gemini Nano</span>
+   <span class="ai-chip" id="aiChipOllama"><span class="ai-dot"></span>Ollama</span>
   </div>
   <div class="tabs" role="tablist" aria-label="Разделы настроек">
    <button type="button" class="tab-btn active" data-tab="main" role="tab" aria-selected="true">Главное</button>
@@ -340,6 +349,34 @@
      <button id="saveDateBtn" class="top-btn" style="flex:0 0 auto; color:#10b981; border-color:rgba(16,185,129,0.35);">ОК</button>
      <button id="resetDateBtn" class="top-btn" style="flex:0 0 auto; color:#ef4444; border-color:rgba(239,68,68,0.35);">Сброс</button>
     </div>
+   </div>
+
+   <div class="section-title">Перенос и локальный ИИ</div>
+   <div class="card" style="--accent: #10b981;">
+    <div class="card-title">Резервное копирование настроек</div>
+    <div class="card-desc">Экспорт и импорт настроек, тем, кураторских групп, шаблонов ДЗ и памяти AI</div>
+    <div class="input-group" style="flex-direction:row; gap:8px;">
+     <button id="exportSettingsBtn" class="top-btn" style="flex:1;">Экспорт JSON</button>
+     <button id="importSettingsBtn" class="top-btn" style="flex:1;">Импорт JSON</button>
+     <input type="file" id="importSettingsFile" accept=".json,application/json" hidden>
+    </div>
+   </div>
+   <div class="card" style="--accent: #8b5cf6;">
+    <div class="card-header">
+     <div>
+      <div class="card-title">Фолбэк Ollama (для слабых ПК)</div>
+      <div class="card-desc">Аналитика и таблицы работают всегда на чистом JS; Ollama — опционально для генерации текста</div>
+     </div>
+     <label class="switch"><input type="checkbox" id="ollamaEnabled"><span class="slider"></span></label>
+    </div>
+    <div class="input-group">
+     <input id="ollamaUrl" class="premium-input" placeholder="http://localhost:11434" maxlength="120">
+     <input id="ollamaModel" class="premium-input" placeholder="qwen2.5:3b" maxlength="80">
+    </div>
+   </div>
+   <div class="input-group" style="flex-direction:row; gap:8px;">
+    <button id="openOnboardingBtn" class="top-btn" style="flex:1;">Мастер настройки</button>
+    <button id="reportMeshIssueBtn" class="top-btn" style="flex:1; color:#f59e0b; border-color:rgba(245,158,11,0.35);">Сообщить о сбое</button>
    </div>
 
    <details id="developerTools" style="margin-top:4px;">

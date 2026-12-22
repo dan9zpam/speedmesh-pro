@@ -60,7 +60,12 @@
                 <div style="font-size:11px; color:#bdc3c7; line-height:1.4; margin-top:5px; padding:8px; background:rgba(255,255,255,0.05); border-radius:6px;">
                     Разверните пункт 3 <b>"Календарно-тематическое планирование"</b>.
                 </div>
+                <button id="ktp-btn-import" style="background:#334155; color:white; border:none; border-radius:6px; padding:8px; cursor:pointer; font-weight:bold; width:100%; margin-top:4px;">📋 Импорт тем (Excel/Word)</button>
             `;
+            setTimeout(() => {
+                const impBtn = document.getElementById('ktp-btn-import');
+                if (impBtn) impBtn.onclick = openKtpImportModal;
+            }, 50);
         } else {
             panel.innerHTML = `
                 <div style="font-size:16px; font-weight:bold; color:#3498db; display:flex; justify-content:space-between;">
@@ -68,10 +73,13 @@
                     <span style="color:#2ecc71;">${ids.length} шт.</span>
                 </div>
                 <button id="ktp-btn-run" style="background:#2ecc71; color:white; border:none; border-radius:6px; padding:10px; cursor:pointer; font-weight:bold; width:100%; transition:0.2s; margin-top:5px;">🚀 Запустить авто-обновление</button>
+                <button id="ktp-btn-import" style="background:#334155; color:white; border:none; border-radius:6px; padding:8px; cursor:pointer; font-weight:bold; width:100%; margin-top:4px;">📋 Импорт тем (Excel/Word)</button>
             `;
             setTimeout(() => {
                 const btn = document.getElementById('ktp-btn-run');
                 if (btn) btn.onclick = () => runApiProcess(ids, details);
+                const impBtn = document.getElementById('ktp-btn-import');
+                if (impBtn) impBtn.onclick = openKtpImportModal;
             }, 50);
         }
     }
@@ -290,4 +298,83 @@
             if (task) panelSignature = null;
         }
     }
+
+    function parseKtpTopicsText(rawText) {
+        return String(rawText || '')
+            .split(/\r?\n/)
+            .map(line => line.replace(/^\s*\d+[.)\t]\s*/, '').replace(/\t+/g, ' ').trim())
+            .filter(Boolean);
+    }
+
+    function setNativeInputValue(el, value) {
+        const proto = el.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement?.prototype : window.HTMLInputElement?.prototype;
+        const setter = proto ? Object.getOwnPropertyDescriptor(proto, 'value')?.set : null;
+        if (setter) setter.call(el, value);
+        else el.value = value;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    function applyKtpTopicsToInputs(topics, { startIndex = 0, skipFilled = false } = {}) {
+        const list = Array.isArray(topics) ? topics : [];
+        const inputs = Array.from(document.querySelectorAll('input[type="text"], input:not([type]), textarea'))
+            .filter(el => !el.closest('#mesh-ktp-import-modal, #mesh-task-center, #mesh-ktp-panel') && !el.disabled && !el.readOnly);
+        let filled = 0;
+        let skipped = 0;
+        let tIdx = 0;
+        for (let i = Math.max(0, Number(startIndex) || 0); i < inputs.length && tIdx < list.length; i++) {
+            const el = inputs[i];
+            if (skipFilled && String(el.value || '').trim() !== '') {
+                skipped++;
+                continue;
+            }
+            setNativeInputValue(el, list[tIdx++]);
+            filled++;
+        }
+        return { filled, skipped, total: inputs.length };
+    }
+
+    function openKtpImportModal() {
+        document.getElementById('mesh-ktp-import-modal')?.remove();
+        const modal = document.createElement('div');
+        modal.id = 'mesh-ktp-import-modal';
+        modal.style.cssText = 'position:fixed;inset:0;z-index:10000002;background:rgba(15,23,42,0.72);backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;padding:16px;font:13px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;color:#f8fafc;';
+        modal.innerHTML = `
+            <div style="width:480px;max-width:95vw;background:#1e293b;border:1px solid #334155;border-radius:16px;padding:18px;display:flex;flex-direction:column;gap:12px;box-shadow:0 24px 60px rgba(0,0,0,0.55);">
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                    <strong>📋 Импорт тем КТП (из Excel / Word)</strong>
+                    <button type="button" id="mesh-ktp-imp-close" style="background:transparent;border:none;color:#94a3b8;font-size:20px;cursor:pointer;">×</button>
+                </div>
+                <textarea id="mesh-ktp-imp-text" rows="7" placeholder="Вставьте список тем (по одной теме на строку, нумерация удалится автоматически)..." style="width:100%;padding:8px 10px;border-radius:10px;border:1px solid #475569;background:#0f172a;color:#f8fafc;resize:vertical;"></textarea>
+                <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:12px;">
+                    <label>Начать со строки № <input id="mesh-ktp-imp-start" type="number" min="1" value="1" style="width:60px;padding:4px 6px;border-radius:6px;border:1px solid #475569;background:#0f172a;color:#f8fafc;"></label>
+                    <label style="display:flex;align-items:center;gap:6px;cursor:pointer;"><input id="mesh-ktp-imp-skip" type="checkbox"> Пропускать заполненные</label>
+                </div>
+                <div id="mesh-ktp-imp-status" style="font-size:12px;color:#94a3b8;"></div>
+                <div style="display:flex;justify-content:flex-end;gap:8px;">
+                    <button type="button" id="mesh-ktp-imp-cancel" style="background:#334155;color:#fff;border:none;border-radius:8px;padding:7px 14px;cursor:pointer;">Закрыть</button>
+                    <button type="button" id="mesh-ktp-imp-apply" style="background:#2563eb;color:#fff;border:none;border-radius:8px;padding:7px 16px;cursor:pointer;font-weight:600;">Заполнить</button>
+                </div>
+            </div>
+        `;
+        const close = () => {
+            document.removeEventListener('keydown', onEsc);
+            modal.remove();
+        };
+        const onEsc = (e) => { if (e.key === 'Escape') close(); };
+        document.addEventListener('keydown', onEsc);
+        modal.onclick = (e) => { if (e.target === modal) close(); };
+        modal.querySelector('#mesh-ktp-imp-close').onclick = close;
+        modal.querySelector('#mesh-ktp-imp-cancel').onclick = close;
+        modal.querySelector('#mesh-ktp-imp-apply').onclick = () => {
+            const topics = parseKtpTopicsText(modal.querySelector('#mesh-ktp-imp-text').value);
+            const startNum = Math.max(1, parseInt(modal.querySelector('#mesh-ktp-imp-start').value, 10) || 1);
+            const skipFilled = modal.querySelector('#mesh-ktp-imp-skip').checked;
+            const res = applyKtpTopicsToInputs(topics, { startIndex: startNum - 1, skipFilled });
+            modal.querySelector('#mesh-ktp-imp-status').textContent = `Заполнено полей: ${res.filled} (пропущено: ${res.skipped}, найдено на странице: ${res.total})`;
+        };
+        document.body.appendChild(modal);
+    }
+
+    window.MeshKtpImport = { parseKtpTopicsText, applyKtpTopicsToInputs };
 })();

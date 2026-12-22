@@ -9,6 +9,7 @@
         if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.sync) {
             chrome.storage.sync.get(['calcAttendance'], (data) => {
                 if (data && data.calcAttendance !== undefined) isEnabled = data.calcAttendance;
+                highlightAbsenceRiskRows();
             });
         }
     };
@@ -47,7 +48,8 @@
             sick: 0, 
             weightedSum: 0, 
             weightTotal: 0, 
-            count: 0 
+            count: 0,
+            totalLessons: 0
         };
         
         let cells = Array.from(row.querySelectorAll('[data-test-component*="markCell"], [data-test-id*="markCell"]'));
@@ -66,6 +68,7 @@
             const attr = cell.getAttribute('data-test-component') || cell.getAttribute('data-test-id') || '';
             // Пропускаем системные ячейки итогов
             if (attr.includes('_average') || attr.includes('internalMark')) return;
+            stats.totalLessons++;
 
             let clone = cell.cloneNode(true);
             clone.querySelectorAll('.visually-hidden, [aria-hidden="true"], [style*="display: none"]').forEach(el => el.remove());
@@ -79,9 +82,10 @@
             // Обычно первый span - оценка, второй - коэффициент (вес)
             const spans = cell.querySelectorAll('span');
             if (spans.length >= 1) {
-                const grade = parseInt(spans[0].innerText.trim());
+                const grade = parseInt((spans[0].innerText || spans[0].textContent || '').trim());
                 // Если есть второй span - это вес, если нет - вес 1
-                const weight = spans.length >= 2 ? parseInt(spans[spans.length - 1].innerText.trim()) : 1;
+                const lastSpan = spans[spans.length - 1];
+                const weight = spans.length >= 2 ? parseInt((lastSpan.innerText || lastSpan.textContent || '').trim()) : 1;
 
                 if (!isNaN(grade) && grade >= 2 && grade <= 5) {
                     const finalWeight = isNaN(weight) ? 1 : weight;
@@ -95,8 +99,13 @@
         const avg = stats.weightTotal > 0 
             ? (stats.weightedSum / stats.weightTotal).toFixed(2) 
             : "0.00";
+        const unexcusedHours = stats.n * 2;
+        const sickHours = stats.sick * 2;
+        const totalHours = stats.totalLessons * 2;
+        const unexcusedPct = stats.totalLessons > 0 ? Math.round((stats.n / stats.totalLessons) * 100) : 0;
+        const isRedZone = (unexcusedPct >= 25 && stats.n >= 3) || unexcusedHours >= 20;
 
-        return { ...stats, avg };
+        return { ...stats, avg, unexcusedHours, sickHours, totalHours, unexcusedPct, isRedZone };
     }
 
     function getStudentName(row) {
@@ -163,11 +172,12 @@
                 </div>
                 <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:3px;font-size:11px;color:var(--mesh-tc-muted, #9ca3af);">
                     <span>Оц: <b style="color:var(--mesh-tc-text, #f8fafc);">${stats.count}</b></span>
-                    <span>Н: <b style="color:#ef4444;">${stats.n}</b></span>
-                    <span>Б: <b style="color:var(--mesh-tc-accent, #94a3b8);">${stats.sick}</b></span>
+                    <span>Н: <b style="color:#ef4444;">${stats.n} (${stats.unexcusedHours} ч., ${stats.unexcusedPct}%)</b></span>
+                    <span>Б: <b style="color:var(--mesh-tc-accent, #94a3b8);">${stats.sick} (${stats.sickHours} ч.)</b></span>
                     <span>Вес: <b style="color:var(--mesh-tc-text, #f8fafc);">${stats.weightTotal}</b></span>
                     ${visitsEnabled ? '<span id="mesh-tooltip-visits-status" style="color:#10b981;font-weight:600;">• МЭШ</span>' : ''}
                 </div>
+                ${stats.isRedZone ? '<div style="margin-top:4px;font-size:11px;font-weight:700;color:#f87171;">⚠️ Красная зона по пропускам</div>' : ''}
             `;
 
             const anchor = row.querySelector('td:first-child') || e.target;
@@ -214,4 +224,27 @@
             tooltip.style.display = 'none';
         }
     });
+
+    function highlightAbsenceRiskRows() {
+        document.querySelectorAll('.mesh-absence-risk-badge').forEach(el => el.remove());
+        if (!isEnabled || !location.pathname.includes('/journal')) return;
+
+        document.querySelectorAll('tr, [role="row"]').forEach(row => {
+            if (row.closest('thead, .ant-table-thead')) return;
+            const nameCell = row.querySelector('td:first-child, [role="rowheader"]');
+            if (!nameCell) return;
+            const stats = parseStudentRow(row, nameCell);
+            if (!stats.isRedZone) return;
+
+            const badge = document.createElement('span');
+            badge.className = 'mesh-absence-risk-badge';
+            badge.textContent = `${stats.unexcusedHours}ч н`;
+            badge.title = `Неуважительные пропуски: ${stats.n} пар (${stats.unexcusedHours} ак. ч., ${stats.unexcusedPct}%)`;
+            badge.style.cssText = 'display:inline-flex;align-items:center;margin-left:6px;padding:1px 6px;border-radius:999px;font-size:10px;font-weight:700;background:rgba(239,68,68,0.16);color:#ef4444;border:1px solid rgba(239,68,68,0.38);vertical-align:middle;';
+            nameCell.appendChild(badge);
+        });
+    }
+
+    document.addEventListener('SpeedmeshDOMReady', highlightAbsenceRiskRows);
+    window.MeshAbsencesStats = { parseStudentRow, highlightAbsenceRiskRows };
 })();

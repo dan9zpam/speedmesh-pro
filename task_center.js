@@ -122,6 +122,7 @@
     let renderQuickGridFn = null;
     let renderEditorListFn = null;
     let renderMemoryListFn = null;
+    let syncKnowledgeFn = null;
 
     function loadAiConfig(onDone) {
         if (typeof chrome === 'undefined' || !chrome.storage?.local) {
@@ -357,9 +358,22 @@
             }
             .mesh-ai-brand { display:flex; align-items:center; gap:6px; color:var(--mesh-tc-text, #0f172a); font-weight:700; }
             .mesh-ai-pill {
-                font-size:10px; font-weight:600; padding:2px 7px; border-radius:999px;
+                display:inline-flex; align-items:center;
+                font-size:10px; font-weight:600; padding:2px 8px; border-radius:999px;
                 background:var(--mesh-tc-glass-accent-soft, rgba(37, 99, 235, 0.14));
                 color:var(--mesh-tc-accent, #2563eb);
+                border:1px solid transparent;
+                transition:background-color .2s ease, color .2s ease, border-color .2s ease;
+            }
+            .mesh-ai-pill.is-active {
+                background:rgba(16, 185, 129, 0.18);
+                color:#10b981;
+                border-color:rgba(16, 185, 129, 0.5);
+            }
+            .mesh-ai-pill.is-active::before {
+                content:""; width:6px; height:6px; border-radius:50%;
+                background:#10b981; display:inline-block; margin-right:5px;
+                box-shadow:0 0 6px rgba(16, 185, 129, 0.8);
             }
             .mesh-ai-pop-actions { display:flex; align-items:center; gap:5px; }
             #mesh-task-center .mesh-ai-pop-mini-btn { padding:4px 9px; font-size:11px; border-radius:8px; }
@@ -422,6 +436,14 @@
                 font:12px/1.3 inherit; outline:none;
             }
             .mesh-ai-select:focus, .mesh-ai-input-sm:focus { border-color:var(--mesh-tc-accent, #2563eb); }
+
+            #mesh-task-center .mesh-ai-doc-option {
+                width:100%; text-align:left; display:flex; flex-direction:column; gap:2px;
+                padding:6px 9px; border-radius:9px;
+                background:var(--mesh-tc-glass-btn, rgba(255, 255, 255, 0.56));
+            }
+            #mesh-task-center .mesh-ai-doc-option strong { font-size:12px; font-weight:600; color:var(--mesh-tc-text, #0f172a); }
+            #mesh-task-center .mesh-ai-doc-option span { font-size:10px; color:var(--mesh-tc-muted, #475569); }
 
             .mesh-ai-char-tags { display:flex; flex-wrap:wrap; gap:5px; }
             #mesh-task-center .mesh-ai-char-tag {
@@ -588,16 +610,17 @@
             </div>
         </section><section id="mesh-ai-popover" aria-label="Беседа с МЭШ" hidden>
             <div class="mesh-ai-pop-head">
-                <div class="mesh-ai-brand">Беседа с МЭШ <span class="mesh-ai-pill">Nano</span></div>
+                <div class="mesh-ai-brand">Беседа с МЭШ <span class="mesh-ai-pill" id="mesh-ai-engine-pill">Nano</span></div>
                 <div class="mesh-ai-pop-actions">
                     <button type="button" id="mesh-ai-actions-toggle" class="mesh-ai-pop-mini-btn" hidden>Действия</button>
+                    <button type="button" id="mesh-ai-hw-tpl-btn" class="mesh-ai-pop-mini-btn" title="Шаблоны домашних заданий">ДЗ</button>
                     <button type="button" id="mesh-ai-memory-btn" class="mesh-ai-pop-mini-btn" title="Локальная память Gemini Nano">Память</button>
                     <button type="button" id="mesh-ai-edit-btn" class="mesh-ai-pop-mini-btn">Настроить</button>
                     <button type="button" id="mesh-ai-pop-close" class="mesh-ai-pop-mini-btn" aria-label="Свернуть">×</button>
                 </div>
             </div>
             <div id="mesh-ai-context-line" class="mesh-ai-context-line">
-                <span id="mesh-ai-context-text">Страница МЭШ</span>
+                <span id="mesh-ai-context-text">Страница МЭШ · Аналитика JS всегда, ИИ опционально</span>
                 <span class="mesh-ai-kbd">Alt+K</span>
             </div>
             <div id="mesh-ai-nano-guide" class="mesh-ai-glass-card" hidden>
@@ -620,9 +643,18 @@
                 <option value="">Вся группа</option>
             </select>
             <div id="mesh-ai-quick-grid" class="mesh-ai-quick-grid"></div>
+            <div id="mesh-ai-doc-picker" class="mesh-ai-glass-card" hidden>
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                    <span id="mesh-ai-doc-picker-title" style="font-size:11px;font-weight:700;">Выберите группу или студента</span>
+                    <button type="button" id="mesh-ai-doc-picker-close" class="mesh-ai-pop-mini-btn" aria-label="Отмена">×</button>
+                </div>
+                <input type="text" id="mesh-ai-doc-search" class="mesh-ai-input-sm" placeholder="Поиск по ФИО, группе или предмету..." autocomplete="off">
+                <div id="mesh-ai-doc-list" class="mesh-ai-editor-list" style="max-height:190px;overflow-y:auto;"></div>
+            </div>
             <div id="mesh-ai-char-panel" class="mesh-ai-glass-card" hidden>
                 <select id="mesh-ai-char-purpose" class="mesh-ai-select" title="Назначение характеристики">
-                    <option value="Для администрации / СП">Назначение: администрация / СП</option>
+                    <option value="Для Совета профилактики (СП) / администрации">Назначение: Совет профилактики / СП</option>
+                    <option value="По месту требования (общая)">Назначение: по месту требования (общая)</option>
                     <option value="Для практики">Назначение: производственная практика</option>
                     <option value="Для стипендии / поощрения">Назначение: стипендия / поощрение</option>
                     <option value="Для военкомата">Назначение: военкомат</option>
@@ -658,10 +690,22 @@
                     <button type="button" id="mesh-ai-editor-done" class="mesh-ai-pop-mini-btn">Готово</button>
                 </div>
             </div>
+            <div id="mesh-ai-hw-tpl-panel" class="mesh-ai-glass-card" hidden>
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                    <span style="font-size:11px;font-weight:600;">Шаблоны домашних заданий</span>
+                    <button type="button" id="mesh-ai-hw-tpl-close" class="mesh-ai-pop-mini-btn">×</button>
+                </div>
+                <div id="mesh-ai-hw-tpl-list" class="mesh-ai-editor-list"></div>
+                <div style="display:flex;gap:5px;">
+                    <input type="text" id="mesh-ai-hw-tpl-input" class="mesh-ai-input-sm" style="flex:1;" maxlength="400" placeholder="Новый шаблон ДЗ...">
+                    <button type="button" id="mesh-ai-hw-tpl-add" class="mesh-ai-pop-mini-btn">Добавить</button>
+                </div>
+            </div>
             <div id="mesh-ai-pop-reply" hidden></div>
             <div id="mesh-ai-reply-bar" class="mesh-ai-reply-bar" hidden>
                 <button type="button" id="mesh-ai-pop-copy" class="mesh-ai-pop-mini-btn">Копировать</button>
                 <button type="button" id="mesh-ai-pop-dl" class="mesh-ai-pop-mini-btn" hidden>Скачать .txt</button>
+                <button type="button" id="mesh-ai-pop-docx" class="mesh-ai-pop-mini-btn" hidden>Скачать .docx</button>
                 <button type="button" id="mesh-ai-pop-hw" class="mesh-ai-pop-mini-btn" hidden>Вставить в ДЗ</button>
                 <button type="button" class="mesh-ai-pop-mini-btn mesh-ai-rewrite-chip" data-rewrite="Сделай короче" hidden>Короче</button>
                 <button type="button" class="mesh-ai-pop-mini-btn mesh-ai-rewrite-chip" data-rewrite="Перепиши мягче" hidden>Мягче</button>
@@ -684,6 +728,12 @@
         const aiNanoGuideClose = root.querySelector('#mesh-ai-nano-guide-close');
         const aiQuickGrid = root.querySelector('#mesh-ai-quick-grid');
         const aiActionsToggle = root.querySelector('#mesh-ai-actions-toggle');
+        const aiHwTplBtn = root.querySelector('#mesh-ai-hw-tpl-btn');
+        const aiHwTplPanel = root.querySelector('#mesh-ai-hw-tpl-panel');
+        const aiHwTplList = root.querySelector('#mesh-ai-hw-tpl-list');
+        const aiHwTplInput = root.querySelector('#mesh-ai-hw-tpl-input');
+        const aiHwTplAdd = root.querySelector('#mesh-ai-hw-tpl-add');
+        const aiHwTplClose = root.querySelector('#mesh-ai-hw-tpl-close');
         const aiMemoryBtn = root.querySelector('#mesh-ai-memory-btn');
         const aiMemoryPanel = root.querySelector('#mesh-ai-memory-panel');
         const aiMemoryList = root.querySelector('#mesh-ai-memory-list');
@@ -700,6 +750,11 @@
         const aiEditorReset = root.querySelector('#mesh-ai-editor-reset');
         const aiEditorDone = root.querySelector('#mesh-ai-editor-done');
         const aiCharPanel = root.querySelector('#mesh-ai-char-panel');
+        const aiDocPicker = root.querySelector('#mesh-ai-doc-picker');
+        const aiDocPickerTitle = root.querySelector('#mesh-ai-doc-picker-title');
+        const aiDocPickerClose = root.querySelector('#mesh-ai-doc-picker-close');
+        const aiDocSearch = root.querySelector('#mesh-ai-doc-search');
+        const aiDocList = root.querySelector('#mesh-ai-doc-list');
         const aiCharPurpose = root.querySelector('#mesh-ai-char-purpose');
         const aiCharTagsWrap = root.querySelector('#mesh-ai-char-tags');
         const aiCharRun = root.querySelector('#mesh-ai-char-run');
@@ -710,6 +765,7 @@
         const aiReplyBar = root.querySelector('#mesh-ai-reply-bar');
         const aiCopy = root.querySelector('#mesh-ai-pop-copy');
         const aiDl = root.querySelector('#mesh-ai-pop-dl');
+        const aiDocx = root.querySelector('#mesh-ai-pop-docx');
         const aiHw = root.querySelector('#mesh-ai-pop-hw');
         const aiClear = root.querySelector('#mesh-ai-pop-clear');
         const aiClose = root.querySelector('#mesh-ai-pop-close');
@@ -722,6 +778,7 @@
         let lastReplyKind = '';
         let compactLastStudent = '';
         let compactLastReply = '';
+        let pendingDocContext = null;
 
         // Populate characteristic tag chips
         CHAR_TAGS.forEach(tag => {
@@ -789,13 +846,8 @@
             });
         }
 
-        function refreshStudentsSelect() {
-            const bridge = window.MeshChromeBridge;
-            if (!bridge || !aiStudentSelect) return null;
-            let snap = null;
-            try { snap = bridge.extractPageContext(); } catch { return null; }
-            const students = Array.isArray(snap?.students) ? snap.students : [];
-            if (students.length > 0) saveJournalToLocalKnowledge(snap);
+        function populateStudentOptions(students) {
+            if (!aiStudentSelect) return;
             const prev = aiStudentSelect.value;
             aiStudentSelect.innerHTML = '<option value="">Вся группа</option>';
             for (const s of students) {
@@ -806,6 +858,126 @@
             }
             if (prev && students.some(s => s.name === prev)) aiStudentSelect.value = prev;
             aiStudentSelect.hidden = students.length === 0;
+        }
+
+        function getBestAvailableContext(activeData, knowledge) {
+            if (activeData?.students?.length > 0) return activeData;
+            const journals = Object.values(knowledge?.journals || {});
+            const norm = v => String(v || '').toUpperCase().replace(/[\s._-]/g, '');
+            const primaryNorm = norm(curatorGroups[0] || '');
+            if (journals.length > 0) {
+                journals.sort((a, b) => {
+                    const aMatch = primaryNorm && norm(`${a.title || ''} ${a.group || ''}`).includes(primaryNorm) ? 1 : 0;
+                    const bMatch = primaryNorm && norm(`${b.title || ''} ${b.group || ''}`).includes(primaryNorm) ? 1 : 0;
+                    if (aMatch !== bMatch) return bMatch - aMatch;
+                    return (b.updatedAt || 0) - (a.updatedAt || 0);
+                });
+                const best = journals[0];
+                if (Array.isArray(best?.students) && best.students.length > 0) {
+                    return {
+                        title: best.title || 'Кэш журнала МЭШ',
+                        url: best.url || activeData?.url || '',
+                        students: best.students,
+                        fromBackgroundCache: true
+                    };
+                }
+            }
+            const apiEntries = Object.values(knowledge?.apiGroups || {});
+            if (apiEntries.length > 0) {
+                apiEntries.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+                const g = apiEntries[0];
+                const roster = Array.isArray(g?.students) ? g.students : [];
+                if (roster.length > 0) {
+                    return {
+                        title: `Группа ${g.groupName || curatorGroups[0] || ''}`.trim(),
+                        url: activeData?.url || '',
+                        students: roster.map(s => ({
+                            name: typeof s === 'string' ? s : (s.name || ''),
+                            avg: s?.avg || '',
+                            marks: Array.isArray(s?.marks) ? s.marks : [],
+                            nCount: Number(s?.nCount) || 0,
+                            bCount: Number(s?.bCount) || 0
+                        })).filter(s => s.name),
+                        fromBackgroundCache: true
+                    };
+                }
+            }
+            return activeData || { title: document.title, url: location.href, students: [] };
+        }
+
+        let bgSyncInFlight = false;
+        async function warmKnowledgeInBackground({ force = false } = {}) {
+            if (bgSyncInFlight) return false;
+            const bridge = window.MeshChromeBridge;
+            if (!bridge?.fetchGroupDataFromMeshApi || typeof chrome === 'undefined' || !chrome.storage?.local) return false;
+            bgSyncInFlight = true;
+            try {
+                const stored = await new Promise(resolve => chrome.storage.local.get(['meshChromeKnowledge', CURATOR_KEY, 'meshAbsenceMonitor'], r => resolve(r || {})));
+                const k = stored.meshChromeKnowledge || { journals: {}, apiGroups: {} };
+                if (!k.apiGroups) k.apiGroups = {};
+                if (!force && Date.now() - (k.lastBgSyncAt || 0) < 10 * 60 * 1000) return false;
+
+                const groupsSet = new Set();
+                (Array.isArray(stored[CURATOR_KEY]) ? stored[CURATOR_KEY] : curatorGroups).forEach(g => { if (g) groupsSet.add(String(g).trim()); });
+                if (stored.meshAbsenceMonitor?.groupName) groupsSet.add(String(stored.meshAbsenceMonitor.groupName).trim());
+                try {
+                    const mentor = JSON.parse(sessionStorage.getItem('MESH_MENTOR_GROUPS') || '[]');
+                    (Array.isArray(mentor) ? mentor : []).forEach(g => {
+                        const name = g?.class_unit_name || g?.short_name || g?.name;
+                        if (name && groupsSet.size < 8) groupsSet.add(String(name).trim());
+                    });
+                } catch {}
+                const targets = [...groupsSet].filter(Boolean).slice(0, 8);
+                if (targets.length === 0) return false;
+
+                let updated = false;
+                for (let idx = 0; idx < targets.length; idx++) {
+                    const groupName = targets[idx];
+                    if (idx > 0) await new Promise(r => setTimeout(r, 150));
+                    try {
+                        const res = await bridge.fetchGroupDataFromMeshApi(groupName);
+                        if (res?.found && Array.isArray(res.students) && res.students.length > 0) {
+                            k.apiGroups[groupName] = {
+                                groupName: res.groupName || groupName,
+                                subjects: res.subjects || [],
+                                students: res.students,
+                                todayAbsences: res.todayAbsences || [],
+                                updatedAt: Date.now()
+                            };
+                            updated = true;
+                        }
+                    } catch {}
+                }
+                if (updated) {
+                    k.lastBgSyncAt = Date.now();
+                    await new Promise(resolve => chrome.storage.local.set({ meshChromeKnowledge: k }, resolve));
+                    refreshStudentsSelect();
+                }
+                return updated;
+            } finally {
+                bgSyncInFlight = false;
+            }
+        }
+        syncKnowledgeFn = () => warmKnowledgeInBackground({ force: true });
+
+        function refreshStudentsSelect() {
+            const bridge = window.MeshChromeBridge;
+            if (!bridge || !aiStudentSelect) return null;
+            let snap = null;
+            try { snap = bridge.extractPageContext(); } catch { return null; }
+            const students = Array.isArray(snap?.students) ? snap.students : [];
+            if (students.length > 0) {
+                saveJournalToLocalKnowledge(snap);
+                populateStudentOptions(students);
+            } else {
+                populateStudentOptions([]);
+                if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+                    chrome.storage.local.get(['meshChromeKnowledge'], (stored) => {
+                        const cached = getBestAvailableContext(snap, stored?.meshChromeKnowledge);
+                        if (cached?.students?.length > 0) populateStudentOptions(cached.students);
+                    });
+                }
+            }
             updateContextLine(snap);
             return snap;
         }
@@ -834,6 +1006,7 @@
             aiReply.dataset.rawText = raw;
             if (aiReplyBar) aiReplyBar.hidden = !raw;
             if (aiDl) aiDl.hidden = !(kind === 'characteristic' || kind === 'memo');
+            if (aiDocx) aiDocx.hidden = !(kind === 'characteristic' || kind === 'memo');
             if (aiHw) aiHw.hidden = kind !== 'homework';
             root.querySelectorAll('.mesh-ai-rewrite-chip').forEach(ch => {
                 ch.hidden = !isNano || !raw || isStatus;
@@ -1063,6 +1236,30 @@
             aiQuickGrid.querySelectorAll('button').forEach(b => { b.disabled = next; });
         }
 
+        async function callLocalOllama(systemPrompt, finalPrompt, signal) {
+            if (typeof chrome === 'undefined' || !chrome.storage?.local) return null;
+            const cfg = await new Promise(resolve => chrome.storage.local.get(['meshOllamaConfig'], r => resolve(r?.meshOllamaConfig || null)));
+            if (!cfg?.enabled) return null;
+            let baseUrl = '';
+            try {
+                const u = new URL(String(cfg.url || 'http://localhost:11434'));
+                if (u.protocol !== 'http:' || (u.hostname !== 'localhost' && u.hostname !== '127.0.0.1')) return null;
+                baseUrl = u.origin;
+            } catch {
+                return null;
+            }
+            const model = String(cfg.model || 'qwen2.5:3b').trim() || 'qwen2.5:3b';
+            const res = await fetch(`${baseUrl}/api/generate`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ model, system: systemPrompt, prompt: finalPrompt, stream: false }),
+                signal
+            });
+            if (!res.ok) throw new Error(`Ollama HTTP ${res.status}`);
+            const data = await res.json();
+            return String(data?.response || '').trim();
+        }
+
         async function runNanoPrompt(finalPrompt, replyKind = '', resetSession = false) {
             if (compactBusy) return;
             setBusyUI(true);
@@ -1070,13 +1267,19 @@
             const botBubble = renderCompactReply('Gemini Nano анализирует локально...', '');
             try {
                 const lm = window.LanguageModel || self.ai?.languageModel;
-                if (!lm || typeof lm.create !== 'function') {
-                    if (aiNanoGuide) aiNanoGuide.hidden = false;
-                    throw new Error('Встроенный Gemini Nano ещё не включён в Chrome. Следуйте 2 шагам выше.');
-                }
-                if (aiNanoGuide) aiNanoGuide.hidden = true;
                 const bridge = window.MeshChromeBridge;
                 const systemPrompt = bridge ? bridge.buildSystemPrompt(curatorGroups, teacherMemories) : 'Отвечай кратко на русском языке.';
+                if (!lm || typeof lm.create !== 'function') {
+                    const ollamaText = await callLocalOllama(systemPrompt, finalPrompt, compactAbortController?.signal);
+                    if (ollamaText !== null) {
+                        const cleanedOllama = bridge?.cleanNanoResponse ? bridge.cleanNanoResponse(ollamaText) : ollamaText;
+                        renderCompactReply(cleanedOllama || 'Пустой ответ от Ollama.', replyKind, botBubble, true);
+                        return;
+                    }
+                    if (aiNanoGuide) aiNanoGuide.hidden = false;
+                    throw new Error('Аналитика выше работает на чистом JS без ИИ. Для генерации текста включите Gemini Nano (2 шага выше) или локальный Ollama в настройках.');
+                }
+                if (aiNanoGuide) aiNanoGuide.hidden = true;
                 const initialPrompts = bridge?.buildNanoInitialPrompts
                     ? bridge.buildNanoInitialPrompts(curatorGroups, teacherMemories)
                     : [{ role: 'system', content: systemPrompt }];
@@ -1142,10 +1345,13 @@
             if (selectedStudent) compactLastStudent = selectedStudent;
             setQuickActionsVisible(false);
 
-            if (action.kind === 'characteristic') {
-                aiCharPanel.hidden = false;
+            if (action.kind === 'characteristic' || action.kind === 'memo' || action.id === 'parent' || action.id === 'feedback') {
+                const keepCharPanel = action.kind === 'characteristic';
+                if (keepCharPanel) aiCharPanel.hidden = false;
+                await openDocPicker(action, activeData, { keepCharPanel });
                 return;
             }
+            if (aiDocPicker) aiDocPicker.hidden = true;
             aiCharPanel.hidden = true;
 
             if (action.kind === 'ask_next' && typeof bridge.buildAskPriorityReport === 'function') {
@@ -1187,9 +1393,15 @@
             }
             if (action.kind === 'memo') {
                 let summary = null;
-                try { summary = (await chrome.storage.local.get(['meshMentorLastSummary']))?.meshMentorLastSummary || null; } catch {}
+                let knowledge = null;
+                try {
+                    const st = await new Promise(resolve => chrome.storage.local.get(['meshMentorLastSummary', 'meshChromeKnowledge'], resolve));
+                    summary = st?.meshMentorLastSummary || null;
+                    knowledge = st?.meshChromeKnowledge || null;
+                } catch {}
+                const targetData = getBestAvailableContext(activeData, knowledge);
                 const debtorsRegistry = bridge.buildDebtorsRegistry(summary);
-                const prompt = bridge.buildMemoPrompt(activeData, { studentName: selectedStudent, debtorsRegistry, curatorGroups });
+                const prompt = bridge.buildMemoPrompt(targetData, { studentName: selectedStudent, debtorsRegistry, curatorGroups });
                 await runNanoPrompt(prompt, 'memo');
                 return;
             }
@@ -1267,9 +1479,65 @@
                 launcher.setAttribute('aria-expanded', 'false');
                 refreshStudentsSelect();
                 renderQuickGrid();
+                refreshAiEngineBadge();
                 setTimeout(() => aiInput?.focus(), 30);
             }
             syncQuickSlotObscured();
+        }
+
+        async function refreshAiEngineBadge() {
+            const pill = root?.querySelector('#mesh-ai-engine-pill');
+            if (!pill) return;
+            let nanoReady = false;
+            try {
+                const lm = window.LanguageModel || self.ai?.languageModel;
+                if (lm) {
+                    if (typeof lm.availability === 'function') {
+                        const st = await lm.availability();
+                        nanoReady = st === 'available' || st === 'readily';
+                    } else if (typeof lm.capabilities === 'function') {
+                        const cap = await lm.capabilities();
+                        nanoReady = cap?.available === 'readily' || cap?.available === 'available';
+                    }
+                }
+            } catch {}
+
+            if (nanoReady) {
+                pill.textContent = 'Nano';
+                pill.classList.add('is-active');
+                pill.title = 'Активен локальный Gemini Nano';
+                return;
+            }
+
+            let ollamaReady = false;
+            try {
+                if (typeof chrome !== 'undefined' && chrome.storage?.local) {
+                    const cfg = await new Promise(resolve => chrome.storage.local.get(['meshOllamaConfig'], r => resolve(r?.meshOllamaConfig || null)));
+                    if (cfg?.enabled) {
+                        const u = new URL(String(cfg.url || 'http://localhost:11434'));
+                        if (u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1')) {
+                            const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
+                            const timer = ac ? setTimeout(() => ac.abort(), 1500) : null;
+                            try {
+                                const res = await fetch(`${u.origin}/api/tags`, ac ? { signal: ac.signal } : undefined);
+                                ollamaReady = Boolean(res?.ok);
+                            } finally {
+                                if (timer) clearTimeout(timer);
+                            }
+                        }
+                    }
+                }
+            } catch {}
+
+            if (ollamaReady) {
+                pill.textContent = 'Ollama';
+                pill.classList.add('is-active');
+                pill.title = 'Активен локальный Ollama';
+            } else {
+                pill.textContent = 'JS';
+                pill.classList.remove('is-active');
+                pill.title = 'Работает аналитика на чистом JS (Nano и Ollama неактивны)';
+            }
         }
 
         async function runCompactQuestion(question) {
@@ -1369,7 +1637,7 @@
 
             let localStore = {};
             try {
-                localStore = await chrome.storage.local.get(['meshChromeKnowledge', 'meshMentorLastSummary', 'meshAbsenceMonitorState', CURATOR_KEY]);
+                localStore = (await chrome.storage.local.get(['meshChromeKnowledge', 'meshMentorLastSummary', 'meshAbsenceMonitorState', CURATOR_KEY])) || {};
             } catch {}
             if (Array.isArray(localStore[CURATOR_KEY])) curatorGroups = localStore[CURATOR_KEY];
 
@@ -1484,26 +1752,298 @@
             await runNanoPrompt(finalPrompt, intent);
         }
 
+        function collectAllDocTargets(activeData, knowledge, mentorSummary) {
+            const bridge = window.MeshChromeBridge;
+            const groups = [];
+            const seenGroups = new Set();
+            const studentMap = new Map();
+            const normName = n => String(n || '').replace(/^\d+\s*\.?\s*/, '').replace(/\s+/g, ' ').trim();
+            const detectGroup = (raw) => {
+                if (!bridge?.extractGroupMentions) return '';
+                return bridge.extractGroupMentions(String(raw || ''))[0]?.raw || '';
+            };
+
+            const addStudentRecord = (st, sourceTitle, groupHint) => {
+                const name = normName(typeof st === 'string' ? st : st?.name);
+                if (!name) return;
+                const key = name.toLowerCase();
+                if (!studentMap.has(key)) {
+                    studentMap.set(key, {
+                        name,
+                        group: groupHint || '',
+                        sources: [],
+                        marks: [],
+                        avgs: [],
+                        totalN: 0,
+                        totalB: 0
+                    });
+                }
+                const entry = studentMap.get(key);
+                if (!entry.group && groupHint) entry.group = groupHint;
+                const avgStr = st?.avg ? String(st.avg).replace(',', '.') : '';
+                const avgNum = parseFloat(avgStr);
+                const marks = Array.isArray(st?.marks) ? st.marks.slice(0, 15) : [];
+                const nCount = Number(st?.nCount) || 0;
+                const bCount = Number(st?.bCount) || 0;
+                const dup = entry.sources.some(src => src.title === sourceTitle);
+                if (!dup) {
+                    entry.sources.push({ title: sourceTitle, avg: avgStr, marks, nCount, bCount });
+                    if (!isNaN(avgNum) && avgNum > 0) entry.avgs.push(avgNum);
+                    marks.forEach(m => entry.marks.push(m));
+                    entry.totalN += nCount;
+                    entry.totalB += bCount;
+                }
+            };
+
+            if (activeData?.students?.length > 0) {
+                const gHint = detectGroup(`${activeData.title || ''} ${activeData.url || ''}`) || curatorGroups[0] || '';
+                groups.push({ id: 'active', label: `Текущий журнал: ${activeData.title || 'МЭШ'}`, groupName: gHint, data: activeData });
+                if (gHint) seenGroups.add(gHint.toUpperCase());
+                activeData.students.forEach(s => addStudentRecord(s, activeData.title || 'Текущий журнал', gHint));
+            }
+
+            const journals = Object.values(knowledge?.journals || {}).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+            for (const j of journals) {
+                if (!Array.isArray(j?.students) || j.students.length === 0) continue;
+                const gHint = j.group || detectGroup(`${j.title || ''} ${j.url || ''}`) || '';
+                if (gHint && !seenGroups.has(gHint.toUpperCase())) {
+                    seenGroups.add(gHint.toUpperCase());
+                    groups.push({ id: `j_${gHint}`, label: `Группа ${gHint} (${j.title || 'журнал'})`, groupName: gHint, data: { title: j.title, url: j.url || '', students: j.students } });
+                }
+                j.students.forEach(s => addStudentRecord(s, j.title || 'Журнал', gHint));
+            }
+
+            const apiGroups = Object.values(knowledge?.apiGroups || {}).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+            for (const g of apiGroups) {
+                const roster = Array.isArray(g?.students) ? g.students : [];
+                if (roster.length === 0) continue;
+                const gName = g.groupName || '';
+                const gData = {
+                    title: Array.isArray(g.subjects) && g.subjects.length ? `${gName}: ${g.subjects.slice(0, 3).join(', ')}` : `Группа ${gName}`,
+                    url: activeData?.url || '',
+                    students: roster.map(s => ({
+                        name: typeof s === 'string' ? s : (s.name || ''),
+                        avg: s?.avg || '',
+                        marks: Array.isArray(s?.marks) ? s.marks : [],
+                        nCount: Number(s?.nCount) || 0,
+                        bCount: Number(s?.bCount) || 0
+                    })).filter(s => s.name)
+                };
+                if (gName && !seenGroups.has(gName.toUpperCase())) {
+                    seenGroups.add(gName.toUpperCase());
+                    groups.push({ id: `api_${gName}`, label: `Группа ${gName} (вся группа)`, groupName: gName, data: gData });
+                }
+                const titleLabel = gData.title || `Группа ${gName}`;
+                gData.students.forEach(s => addStudentRecord(s, titleLabel, gName));
+            }
+
+            if (mentorSummary?.students?.length > 0) {
+                const gName = mentorSummary.courseName || curatorGroups[0] || '';
+                if (gName && !seenGroups.has(gName.toUpperCase())) {
+                    seenGroups.add(gName.toUpperCase());
+                    groups.push({
+                        id: `sum_${gName}`,
+                        label: `Сводка группы ${gName}`,
+                        groupName: gName,
+                        data: {
+                            title: `Сводная ведомость ${gName}`,
+                            url: '',
+                            students: mentorSummary.students.map(s => ({ name: s.name, avg: s.overallAvg ? String(s.overallAvg) : '', marks: [], nCount: 0, bCount: 0 }))
+                        }
+                    });
+                }
+                mentorSummary.students.forEach(s => addStudentRecord({ name: s.name, avg: s.overallAvg ? String(s.overallAvg) : '' }, `Сводка ${gName}`, gName));
+            }
+
+            const students = Array.from(studentMap.values()).map(st => {
+                const avg = st.avgs.length > 0 ? (st.avgs.reduce((a, b) => a + b, 0) / st.avgs.length).toFixed(2) : '';
+                const titles = st.sources.map(s => s.title).join(', ');
+                return {
+                    ...st,
+                    avg,
+                    searchText: `${st.name} ${st.group} ${titles}`.toLowerCase()
+                };
+            }).sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+
+            return { groups, students };
+        }
+
+        function buildTargetContextForStudent(studentEntry, fallbackData) {
+            const titles = studentEntry.sources.map(s => s.title).filter(Boolean).join(', ') || fallbackData?.title || 'МЭШ';
+            const breakdown = studentEntry.sources.map(s => {
+                const bits = [];
+                if (s.avg) bits.push(`ср. ${s.avg}`);
+                if (s.marks?.length) bits.push(`оценки: [${s.marks.slice(0, 8).join(', ')}]`);
+                if (s.nCount) bits.push(`н: ${s.nCount}`);
+                if (s.bCount) bits.push(`б: ${s.bCount}`);
+                return `- ${s.title}: ${bits.join(', ') || 'данные по составу группы'}`;
+            }).join('\n');
+            return {
+                data: {
+                    title: titles,
+                    url: fallbackData?.url || '',
+                    students: [{
+                        name: studentEntry.name,
+                        avg: studentEntry.avg,
+                        marks: studentEntry.marks.slice(0, 16),
+                        nCount: studentEntry.totalN,
+                        bCount: studentEntry.totalB
+                    }]
+                },
+                studentName: studentEntry.name,
+                groupName: studentEntry.group || curatorGroups[0] || '',
+                extraFacts: studentEntry.sources.length > 0 ? `ДАННЫЕ ПО ЖУРНАЛАМ СТУДЕНТА:\n${breakdown}` : ''
+            };
+        }
+
+        async function runDocActionWithTarget(action, targetCtx, summary) {
+            const bridge = window.MeshChromeBridge;
+            if (!bridge) return;
+            if (targetCtx.studentName) compactLastStudent = targetCtx.studentName;
+            const effectiveGroups = targetCtx.groupName ? [targetCtx.groupName] : curatorGroups;
+            if (action.kind === 'characteristic') {
+                pendingDocContext = targetCtx;
+                aiCharPanel.hidden = false;
+                return;
+            }
+            const extraBlock = targetCtx.extraFacts ? `\n\n${targetCtx.extraFacts}` : '';
+            if (action.kind === 'memo') {
+                const debtorsRegistry = bridge.buildDebtorsRegistry(summary);
+                const prompt = bridge.buildMemoPrompt(targetCtx.data, {
+                    studentName: targetCtx.studentName || '',
+                    debtorsRegistry,
+                    curatorGroups: effectiveGroups
+                }) + extraBlock;
+                await runNanoPrompt(prompt, 'memo');
+                return;
+            }
+            const prompt = bridge.buildPresetPrompt(action.id, targetCtx.data, {
+                compact: true,
+                studentName: targetCtx.studentName || '',
+                curatorGroups: effectiveGroups,
+                memories: teacherMemories
+            }) + extraBlock;
+            await runNanoPrompt(prompt, '');
+        }
+
+        async function openDocPicker(action, activeData, { keepCharPanel = false } = {}) {
+            if (!aiDocPicker || !aiDocList || !aiDocSearch) return;
+            if (!keepCharPanel) aiCharPanel.hidden = true;
+            let knowledge = null;
+            let summary = null;
+            try {
+                const st = await new Promise(resolve => chrome.storage.local.get(['meshChromeKnowledge', 'meshMentorLastSummary'], resolve));
+                knowledge = st?.meshChromeKnowledge || null;
+                summary = st?.meshMentorLastSummary || null;
+            } catch {}
+
+            const { groups, students } = collectAllDocTargets(activeData, knowledge, summary);
+            if (groups.length === 0 && students.length === 0) {
+                const fallbackCtx = { data: activeData || { title: document.title, url: location.href, students: [] }, studentName: '', groupName: curatorGroups[0] || '', extraFacts: '' };
+                await runDocActionWithTarget(action, fallbackCtx, summary);
+                return;
+            }
+
+            if (aiDocPickerTitle) aiDocPickerTitle.textContent = `${action.label}: выберите группу или студента`;
+            aiDocSearch.value = '';
+            aiDocPicker.hidden = false;
+
+            const renderList = (query = '') => {
+                const q = String(query || '').trim().toLowerCase();
+                aiDocList.innerHTML = '';
+                const matchedGroups = groups.filter(g => !q || `${g.label} ${g.groupName}`.toLowerCase().includes(q));
+                const matchedStudents = students.filter(s => !q || s.searchText.includes(q));
+
+                if (action.kind !== 'characteristic') {
+                    matchedGroups.slice(0, 6).forEach(g => {
+                        const btn = document.createElement('button');
+                        btn.type = 'button';
+                        btn.className = 'mesh-ai-doc-option';
+                        const strong = document.createElement('strong');
+                        strong.textContent = g.label;
+                        const span = document.createElement('span');
+                        span.textContent = `Вся группа · студентов: ${g.data?.students?.length || 0}`;
+                        btn.append(strong, span);
+                        btn.onclick = async () => {
+                            aiDocPicker.hidden = true;
+                            await runDocActionWithTarget(action, { data: g.data, studentName: '', groupName: g.groupName || curatorGroups[0] || '', extraFacts: '' }, summary);
+                        };
+                        aiDocList.append(btn);
+                    });
+                }
+
+                matchedStudents.slice(0, 35).forEach(st => {
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'mesh-ai-doc-option';
+                    const strong = document.createElement('strong');
+                    strong.textContent = st.name;
+                    const span = document.createElement('span');
+                    const meta = [
+                        st.group || null,
+                        st.avg ? `ср. ${st.avg}` : null,
+                        `журналов: ${st.sources.length}`
+                    ].filter(Boolean).join(' · ');
+                    span.textContent = meta;
+                    btn.append(strong, span);
+                    btn.onclick = async () => {
+                        aiDocPicker.hidden = true;
+                        await runDocActionWithTarget(action, buildTargetContextForStudent(st, activeData), summary);
+                    };
+                    aiDocList.append(btn);
+                });
+
+                if (aiDocList.children.length === 0) {
+                    const emptyEl = document.createElement('div');
+                    emptyEl.style.cssText = 'font-size:11px;color:var(--mesh-tc-muted, #475569);padding:8px;';
+                    emptyEl.textContent = 'Ничего не найдено. Попробуйте другую фамилию или группу.';
+                    aiDocList.append(emptyEl);
+                }
+            };
+
+            aiDocSearch.oninput = () => renderList(aiDocSearch.value);
+            if (aiDocPickerClose) {
+                aiDocPickerClose.onclick = () => {
+                    aiDocPicker.hidden = true;
+                    setQuickActionsVisible(true);
+                };
+            }
+            renderList('');
+            setTimeout(() => aiDocSearch?.focus(), 20);
+        }
+
         // Characteristic inline panel handlers
         aiCharCancel.onclick = () => {
+            pendingDocContext = null;
             aiCharPanel.hidden = true;
             setQuickActionsVisible(true);
         };
         aiCharRun.onclick = async () => {
             const bridge = window.MeshChromeBridge;
             if (!bridge) return;
-            const activeData = refreshStudentsSelect() || bridge.extractPageContext();
+            let activeData = pendingDocContext?.data || refreshStudentsSelect() || bridge.extractPageContext();
+            if (!pendingDocContext && !activeData?.students?.length && typeof chrome !== 'undefined' && chrome.storage?.local) {
+                try {
+                    const st = await new Promise(resolve => chrome.storage.local.get(['meshChromeKnowledge'], resolve));
+                    activeData = getBestAvailableContext(activeData, st?.meshChromeKnowledge);
+                } catch {}
+            }
             const tags = Array.from(aiCharTagsWrap.querySelectorAll('.mesh-ai-char-tag.selected')).map(b => b.dataset.tag).filter(Boolean);
-            const purpose = aiCharPurpose?.value || 'Для администрации / СП';
-            const studentName = aiStudentSelect?.value || '';
+            const purpose = aiCharPurpose?.value || 'Для Совета профилактики (СП) / администрации';
+            const studentName = pendingDocContext ? pendingDocContext.studentName : (aiStudentSelect?.value || '');
+            const effectiveGroups = pendingDocContext?.groupName ? [pendingDocContext.groupName] : curatorGroups;
+            const extraBlock = pendingDocContext?.extraFacts ? `\n\n${pendingDocContext.extraFacts}` : '';
+            pendingDocContext = null;
             aiCharPanel.hidden = true;
             setQuickActionsVisible(false);
-            const prompt = bridge.buildCharacteristicPrompt(activeData, studentName, { tags, purpose, curatorGroups });
+            const prompt = bridge.buildCharacteristicPrompt(activeData, studentName, { tags, purpose, curatorGroups: effectiveGroups }) + extraBlock;
             await runNanoPrompt(prompt, 'characteristic');
         };
 
         if (aiActionsToggle) {
             aiActionsToggle.onclick = () => {
+                if (aiDocPicker) aiDocPicker.hidden = true;
+                pendingDocContext = null;
                 aiCharPanel.hidden = true;
                 setQuickActionsVisible(true);
             };
@@ -1616,6 +2156,91 @@
             a.remove();
             setTimeout(() => URL.revokeObjectURL(url), 1000);
         };
+        if (aiDocx) {
+            aiDocx.onclick = async () => {
+                const text = aiReply.dataset.rawText || aiReply.textContent || '';
+                if (!text) return;
+                const title = lastReplyKind === 'memo' ? 'Служебная записка' : 'Характеристика студента';
+                const fileName = lastReplyKind === 'memo' ? 'служебная_записка.docx' : 'характеристика.docx';
+                try {
+                    const blob = await buildDocxBlob(title, text);
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = fileName;
+                    document.body.appendChild(a);
+                    a.click();
+                    a.remove();
+                    setTimeout(() => URL.revokeObjectURL(url), 1000);
+                } catch (err) {
+                    aiDocx.textContent = err?.message || 'Ошибка .docx';
+                    setTimeout(() => { aiDocx.textContent = 'Скачать .docx'; }, 2000);
+                }
+            };
+        }
+
+        // --- Шаблоны домашних заданий ---
+        const HW_TPL_KEY = 'meshHwTemplates';
+        const DEFAULT_HW_TEMPLATES = [
+            'Подготовить конспект по теме занятия и ответить на контрольные вопросы.',
+            'Выполнить практическое задание № __ и прикрепить файл отчёта.',
+            'Повторить пройденный материал и подготовиться к проверочной работе.'
+        ];
+        let hwTemplates = DEFAULT_HW_TEMPLATES.slice();
+
+        function renderHwTemplates() {
+            if (!aiHwTplList) return;
+            aiHwTplList.innerHTML = '';
+            hwTemplates.forEach((tpl, idx) => {
+                const row = document.createElement('div');
+                row.className = 'mesh-ai-editor-item';
+                const span = document.createElement('span');
+                span.style.cssText = 'flex:1;font-size:11px;line-height:1.3;';
+                span.textContent = tpl;
+                const useBtn = document.createElement('button');
+                useBtn.type = 'button';
+                useBtn.className = 'mesh-ai-pop-mini-btn';
+                useBtn.textContent = 'Вставить';
+                useBtn.onclick = () => {
+                    try { navigator.clipboard?.writeText?.(tpl); } catch {}
+                    const r = window.MeshChromeBridge?.fillHomeworkFieldOnPage?.(tpl);
+                    useBtn.textContent = r?.ok ? 'Вставлено' : 'Скопир.';
+                    setTimeout(() => { useBtn.textContent = 'Вставить'; }, 1500);
+                };
+                const delBtn = document.createElement('button');
+                delBtn.type = 'button';
+                delBtn.className = 'mesh-ai-icon-sm';
+                delBtn.textContent = '×';
+                delBtn.onclick = () => {
+                    hwTemplates = hwTemplates.filter((_, i) => i !== idx);
+                    chrome.storage?.local?.set?.({ [HW_TPL_KEY]: hwTemplates });
+                    renderHwTemplates();
+                };
+                row.append(span, useBtn, delBtn);
+                aiHwTplList.append(row);
+            });
+        }
+
+        if (aiHwTplBtn && aiHwTplPanel) {
+            chrome.storage?.local?.get?.([HW_TPL_KEY], (res) => {
+                if (Array.isArray(res?.[HW_TPL_KEY]) && res[HW_TPL_KEY].length > 0) hwTemplates = res[HW_TPL_KEY];
+                renderHwTemplates();
+            });
+            aiHwTplBtn.onclick = () => {
+                const next = aiHwTplPanel.hidden;
+                aiHwTplPanel.hidden = !next;
+                if (next) renderHwTemplates();
+            };
+            aiHwTplClose.onclick = () => { aiHwTplPanel.hidden = true; };
+            aiHwTplAdd.onclick = () => {
+                const val = (aiHwTplInput?.value || '').trim().slice(0, 400);
+                if (!val) return;
+                hwTemplates.unshift(val);
+                aiHwTplInput.value = '';
+                chrome.storage?.local?.set?.({ [HW_TPL_KEY]: hwTemplates });
+                renderHwTemplates();
+            };
+        }
         aiHw.onclick = () => {
             const text = aiReply.dataset.rawText || aiReply.textContent || '';
             if (!text || !window.MeshChromeBridge?.fillHomeworkFieldOnPage) return;
@@ -1753,6 +2378,9 @@
 
         renderQuickGrid();
         loadAiConfig();
+        if (location?.hostname === 'school.mos.ru') {
+            setTimeout(() => { warmKnowledgeInBackground(); }, 2500);
+        }
 
         if (typeof chrome !== 'undefined' && chrome.storage?.onChanged?.addListener) {
             chrome.storage.onChanged.addListener((changes, area) => {
@@ -1776,6 +2404,9 @@
                         : (Array.isArray(changes[CURATOR_KEY].newValue) ? changes[CURATOR_KEY].newValue : []);
                     renderEditorList();
                     if (compactNanoSession) { try { compactNanoSession.destroy(); } catch {} compactNanoSession = null; }
+                }
+                if (changes.meshOllamaConfig) {
+                    refreshAiEngineBadge();
                 }
             });
         }
@@ -1962,9 +2593,108 @@
         });
     }
 
+    function openOnboardingModal() {
+        ensureUI();
+        document.getElementById('mesh-onboarding-modal')?.remove();
+        let step = 0;
+        const overlay = document.createElement('div');
+        overlay.id = 'mesh-onboarding-modal';
+        overlay.style.cssText = 'position:fixed;inset:0;z-index:10000002;background:rgba(15,23,42,0.72);backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;padding:16px;font:13px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;color:#f8fafc;';
+        const card = document.createElement('div');
+        card.style.cssText = 'width:480px;max-width:95vw;background:#1e293b;border:1px solid #334155;border-radius:18px;padding:20px;box-shadow:0 24px 60px rgba(0,0,0,0.55);display:flex;flex-direction:column;gap:14px;';
+        overlay.appendChild(card);
+
+        let groupVal = curatorGroups.join(', ');
+        const steps = [
+            {
+                title: 'Добро пожаловать в Speedmesh',
+                render: () => `<p style="margin:0;color:#cbd5e1;">Быстрые оценки, нижний док с задачами и таймером, сводные ведомости и аналитика работают локально на чистом JS — без облаков и без потери данных.</p><div style="margin-top:8px;padding:10px;border-radius:10px;background:#0f172a;border:1px solid #334155;font-size:12px;color:#94a3b8;">• ЛКМ по клетке — оценка, ПКМ — отмена/удаление<br>• Нижняя полоска появляется с первой оценки<br>• Alt+K — окно «Беседа с МЭШ»</div>`
+            },
+            {
+                title: 'Кураторская группа (необязательно)',
+                render: () => `<p style="margin:0 0 8px;color:#cbd5e1;">Укажите шифр группы (например, <b>ИС-21</b>), чтобы работали сводные отчёты и монитор пропусков.</p><input id="mesh-ob-group" type="text" value="${groupVal.replace(/"/g, '&quot;')}" placeholder="Например: ИС-21, ПК-11" style="width:100%;padding:8px 10px;border-radius:10px;border:1px solid #475569;background:#0f172a;color:#f8fafc;">`
+            },
+            {
+                title: 'Локальный ИИ (Gemini Nano или Ollama)',
+                render: () => `<p style="margin:0 0 8px;color:#cbd5e1;">Аналитика и таблицы работают всегда без ИИ. Для генерации характеристик и докладных включите флаги Chrome или локальный Ollama в настройках.</p><div style="display:flex;flex-direction:column;gap:6px;font-size:12px;"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;background:#0f172a;padding:7px 10px;border-radius:8px;"><span>chrome://flags/#optimization-guide-on-device-model</span><button type="button" class="mesh-ob-copy" data-copy="chrome://flags/#optimization-guide-on-device-model" style="background:#334155;color:#fff;border:none;border-radius:6px;padding:4px 8px;cursor:pointer;">Копир.</button></div><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;background:#0f172a;padding:7px 10px;border-radius:8px;"><span>chrome://flags/#prompt-api-for-gemini-nano</span><button type="button" class="mesh-ob-copy" data-copy="chrome://flags/#prompt-api-for-gemini-nano" style="background:#334155;color:#fff;border:none;border-radius:6px;padding:4px 8px;cursor:pointer;">Копир.</button></div></div>`
+            }
+        ];
+
+        const close = (saveGroup) => {
+            if (saveGroup && groupVal.trim()) {
+                const listGroups = groupVal.split(',').map(s => s.trim()).filter(Boolean);
+                curatorGroups = listGroups;
+                chrome.storage?.local?.set?.({ [CURATOR_KEY]: listGroups });
+                chrome.runtime?.sendMessage?.({ action: 'setAbsenceMonitor', settings: { enabled: true, groupName: listGroups[0], minutes: 5 } }).catch?.(() => {});
+            }
+            chrome.storage?.local?.set?.({ meshOnboardingDone: true });
+            document.removeEventListener('keydown', onEsc);
+            overlay.remove();
+        };
+        const onEsc = (e) => { if (e.key === 'Escape') close(false); };
+        document.addEventListener('keydown', onEsc);
+        overlay.onclick = (e) => { if (e.target === overlay) close(false); };
+
+        function drawStep() {
+            const s = steps[step];
+            card.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;"><strong style="font-size:15px;">${s.title}</strong><span style="font-size:12px;color:#94a3b8;">Шаг ${step + 1} из ${steps.length}</span></div><div>${s.render()}</div><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:4px;"><button type="button" id="mesh-ob-skip" style="background:transparent;color:#94a3b8;border:1px solid #334155;border-radius:8px;padding:6px 12px;cursor:pointer;">Пропустить</button><div style="display:flex;gap:8px;">${step > 0 ? '<button type="button" id="mesh-ob-prev" style="background:#334155;color:#fff;border:none;border-radius:8px;padding:6px 12px;cursor:pointer;">Назад</button>' : ''}<button type="button" id="mesh-ob-next" style="background:#2563eb;color:#fff;border:none;border-radius:8px;padding:6px 14px;cursor:pointer;font-weight:600;">${step === steps.length - 1 ? 'Готово' : 'Далее'}</button></div></div>`;
+            const grpInput = card.querySelector('#mesh-ob-group');
+            if (grpInput) grpInput.oninput = (e) => { groupVal = e.target.value; };
+            card.querySelectorAll('.mesh-ob-copy').forEach(b => {
+                b.onclick = () => {
+                    try { navigator.clipboard?.writeText?.(b.dataset.copy || ''); } catch {}
+                    b.textContent = 'OK';
+                    setTimeout(() => { b.textContent = 'Копир.'; }, 1200);
+                };
+            });
+            card.querySelector('#mesh-ob-skip').onclick = () => close(false);
+            const prevBtn = card.querySelector('#mesh-ob-prev');
+            if (prevBtn) prevBtn.onclick = () => { step--; drawStep(); };
+            card.querySelector('#mesh-ob-next').onclick = () => {
+                if (step < steps.length - 1) { step++; drawStep(); }
+                else close(true);
+            };
+        }
+        drawStep();
+        document.body.appendChild(overlay);
+    }
+
+    if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
+        chrome.runtime.onMessage.addListener((req) => {
+            if (req?.action === 'openOnboarding') openOnboardingModal();
+        });
+    }
+    if (typeof chrome !== 'undefined' && chrome.storage?.local && location?.hostname === 'school.mos.ru') {
+        chrome.storage.local.get(['meshOnboardingDone'], (res) => {
+            if (!res?.meshOnboardingDone && document.body) openOnboardingModal();
+        });
+    }
+
+    async function buildDocxBlob(title, text) {
+        if (typeof window.JSZip !== 'function') throw new Error('JSZip не загружен');
+        const esc = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        const lines = [String(title || ''), ...String(text || '').split(/\r?\n/)].filter((l, i) => i === 0 ? Boolean(l) : true);
+        const paras = lines.map((line, idx) => {
+            const pPr = idx === 0 && title ? '<w:rPr><w:b/></w:rPr>' : '';
+            return `<w:p><w:r>${pPr}<w:t xml:space="preserve">${esc(line)}</w:t></w:r></w:p>`;
+        }).join('');
+        const nsW = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+        const nsCt = 'http://schemas.openxmlformats.org/package/2006/content-types';
+        const nsRel = 'http://schemas.openxmlformats.org/package/2006/relationships';
+        const nsDoc = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument';
+        const zip = new window.JSZip();
+        zip.file('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8"?><Types xmlns="${nsCt}"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`);
+        zip.file('_rels/.rels', `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="${nsRel}"><Relationship Id="rId1" Type="${nsDoc}" Target="word/document.xml"/></Relationships>`);
+        zip.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="${nsW}"><w:body>${paras}<w:sectPr/></w:body></w:document>`);
+        return zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+    }
+
     window.MeshTasks = {
         open() { setOpen(true); },
         close() { setOpen(false); },
+        openOnboarding: openOnboardingModal,
+        buildDocxBlob,
+        syncKnowledgeNow() { ensureUI(); return syncKnowledgeFn ? syncKnowledgeFn() : Promise.resolve(false); },
         recordAction({ type = 'action', label = '', detail = '', meta = {}, undo = null } = {}) {
             ensureUI();
             const id = `h_${Date.now()}_${++historySequence}`;

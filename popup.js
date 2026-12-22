@@ -492,4 +492,203 @@ document.addEventListener('DOMContentLoaded', () => {
             });
         });
     }
+
+    // --- Экспорт / импорт настроек (бэкап) ---
+    const BACKUP_LOCAL_KEYS = [
+        'meshAiMemory', 'meshAiQuickActions', 'meshChromeCuratorGroups',
+        'meshHwTemplates', 'meshOllamaConfig', 'meshAbsenceMonitor',
+        'timerCustomTheme', 'timerCustomBg', 'timerCustomText',
+        'timerOpacity', 'timerScale', 'timerRadius', 'timerGlass'
+    ];
+    const exportBtn = document.getElementById('exportSettingsBtn');
+    const importBtn = document.getElementById('importSettingsBtn');
+    const importFile = document.getElementById('importSettingsFile');
+
+    if (exportBtn) {
+        exportBtn.addEventListener('click', () => {
+            chrome.storage.sync.get(null, (syncData) => {
+                chrome.storage.local.get(BACKUP_LOCAL_KEYS, (localData) => {
+                    const payload = {
+                        schema: 'speedmesh-backup-v1',
+                        version: chrome.runtime.getManifest?.().version || '3.9.0',
+                        exportedAt: new Date().toISOString(),
+                        sync: syncData || {},
+                        local: localData || {}
+                    };
+                    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `speedmesh-backup-${new Date().toISOString().slice(0, 10)}.json`;
+                    document.body.appendChild(a);
+                    a.click();
+                    a.remove();
+                    setTimeout(() => URL.revokeObjectURL(url), 1000);
+                    showToast('✅ Бэкап сохранён');
+                });
+            });
+        });
+    }
+
+    if (importBtn && importFile) {
+        importBtn.addEventListener('click', () => importFile.click());
+        importFile.addEventListener('change', async (e) => {
+            const file = e.target.files?.[0];
+            importFile.value = '';
+            if (!file) return;
+            try {
+                const parsed = JSON.parse(await file.text());
+                if (parsed?.schema !== 'speedmesh-backup-v1' || typeof parsed.sync !== 'object' || typeof parsed.local !== 'object') {
+                    throw new Error('Неверный формат файла');
+                }
+                const safeLocal = {};
+                BACKUP_LOCAL_KEYS.forEach(k => {
+                    if (parsed.local[k] !== undefined) safeLocal[k] = parsed.local[k];
+                });
+                chrome.storage.sync.set(parsed.sync || {}, () => {
+                    chrome.storage.local.set(safeLocal, () => {
+                        showToast('✅ Настройки импортированы');
+                        loadAiMemory();
+                        loadOllamaConfig();
+                        refreshAiEngineStatus();
+                    });
+                });
+            } catch (err) {
+                showToast('❌ Ошибка импорта: ' + (err?.message || 'невалидный JSON'));
+            }
+        });
+    }
+
+    // --- Фолбэк Ollama (строго localhost / 127.0.0.1) ---
+    const ollamaEnabled = document.getElementById('ollamaEnabled');
+    const ollamaUrl = document.getElementById('ollamaUrl');
+    const ollamaModel = document.getElementById('ollamaModel');
+
+    function isLocalOllamaUrl(raw) {
+        try {
+            const u = new URL(raw);
+            return u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1');
+        } catch {
+            return false;
+        }
+    }
+
+    function loadOllamaConfig() {
+        if (!ollamaEnabled) return;
+        chrome.storage.local.get(['meshOllamaConfig'], (res) => {
+            const cfg = res?.meshOllamaConfig || {};
+            ollamaEnabled.checked = cfg.enabled === true;
+            if (ollamaUrl) ollamaUrl.value = cfg.url || 'http://localhost:11434';
+            if (ollamaModel) ollamaModel.value = cfg.model || 'qwen2.5:3b';
+        });
+    }
+
+    function saveOllamaConfig() {
+        if (!ollamaEnabled) return;
+        const url = (ollamaUrl?.value || 'http://localhost:11434').trim().replace(/\/+$/, '');
+        if (!isLocalOllamaUrl(url)) {
+            showToast('⚠️ Ollama URL должен быть http://localhost или 127.0.0.1');
+            return;
+        }
+        const cfg = {
+            enabled: ollamaEnabled.checked,
+            url,
+            model: (ollamaModel?.value || 'qwen2.5:3b').trim() || 'qwen2.5:3b'
+        };
+        chrome.storage.local.set({ meshOllamaConfig: cfg }, () => {
+            showToast('✅ Настройки Ollama сохранены');
+            refreshAiEngineStatus();
+        });
+    }
+
+    async function refreshAiEngineStatus() {
+        const nanoChip = document.getElementById('aiChipNano');
+        const ollamaChip = document.getElementById('aiChipOllama');
+        if (!nanoChip && !ollamaChip) return;
+
+        let nanoReady = false;
+        try {
+            const lm = window.LanguageModel || self.ai?.languageModel;
+            if (lm) {
+                if (typeof lm.availability === 'function') {
+                    const st = await lm.availability();
+                    nanoReady = st === 'available' || st === 'readily';
+                } else if (typeof lm.capabilities === 'function') {
+                    const cap = await lm.capabilities();
+                    nanoReady = cap?.available === 'readily' || cap?.available === 'available';
+                }
+            }
+        } catch {}
+
+        let ollamaReady = false;
+        try {
+            const cfg = await new Promise(resolve => chrome.storage.local.get(['meshOllamaConfig'], r => resolve(r?.meshOllamaConfig || null)));
+            if (cfg?.enabled && isLocalOllamaUrl(String(cfg.url || ''))) {
+                const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
+                const timer = ac ? setTimeout(() => ac.abort(), 1500) : null;
+                try {
+                    const origin = new URL(String(cfg.url)).origin;
+                    const res = await fetch(`${origin}/api/tags`, ac ? { signal: ac.signal } : undefined);
+                    ollamaReady = Boolean(res?.ok);
+                } finally {
+                    if (timer) clearTimeout(timer);
+                }
+            }
+        } catch {}
+
+        const nanoActive = nanoReady;
+        const ollamaActive = !nanoReady && ollamaReady;
+        if (nanoChip) {
+            nanoChip.classList.toggle('active', nanoActive);
+            nanoChip.title = nanoActive ? 'Активен: встроенный Gemini Nano' : 'Gemini Nano недоступен или не включён';
+        }
+        if (ollamaChip) {
+            ollamaChip.classList.toggle('active', ollamaActive);
+            ollamaChip.title = ollamaActive
+                ? 'Активен: локальный Ollama'
+                : (ollamaReady ? 'Ollama готов (в резерве, сейчас активен Gemini Nano)' : 'Ollama выключен или не отвечает');
+        }
+    }
+
+    if (ollamaEnabled) {
+        loadOllamaConfig();
+        [ollamaEnabled, ollamaUrl, ollamaModel].forEach(el => el?.addEventListener('change', saveOllamaConfig));
+    }
+    refreshAiEngineStatus();
+
+    // --- Мастер настройки и диагностический отчёт ---
+    document.getElementById('openOnboardingBtn')?.addEventListener('click', () => {
+        notifyContentScript({ action: 'openOnboarding' }, true);
+    });
+
+    document.getElementById('reportMeshIssueBtn')?.addEventListener('click', () => {
+        chrome.tabs.query({ active: true, currentWindow: true }, async (tabs) => {
+            const tab = tabs?.[0];
+            let diag = {
+                version: chrome.runtime.getManifest?.().version || '3.9.0',
+                userAgent: navigator.userAgent,
+                route: tab?.url ? (() => { try { return new URL(tab.url).pathname.replace(/\d+/g, ':id'); } catch { return 'unknown'; } })() : 'no-tab',
+                selectors: null
+            };
+            if (tab?.id && isSpoMeshUrl(tab.url)) {
+                try {
+                    const res = await chrome.tabs.sendMessage(tab.id, { action: 'collectDiagnostics' });
+                    if (res && typeof res === 'object') diag = { ...diag, ...res };
+                } catch {}
+            }
+            const body = [
+                '### Описание проблемы',
+                'Опишите, что именно перестало работать в МЭШ.',
+                '',
+                '### Обезличенная диагностика (без ФИО и оценок)',
+                '```json',
+                JSON.stringify(diag, null, 2),
+                '```'
+            ].join('\n');
+            try { await navigator.clipboard?.writeText?.(body); } catch {}
+            const issueUrl = `https://github.com/dan9zpam/speedmesh-pro/issues/new?title=${encodeURIComponent('[МЭШ] Сбой вёрстки/API')}&body=${encodeURIComponent(body)}`;
+            chrome.tabs.create({ url: issueUrl });
+            showToast('📋 Диагностика скопирована');
+        });
+    });
 });

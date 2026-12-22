@@ -164,7 +164,7 @@ let initInterval = setInterval(() => {
     }
 }, 50);
 
-chrome.runtime.onMessage.addListener((req) => {
+chrome.runtime.onMessage.addListener((req, sender, sendResponse) => {
     if (req.action === "updateSettings") {
         extSettings = { ...extSettings, ...req.settings };
         if (extSettings.autoGrader === false) { meshAbortProcess = true; removePhantomsAndPanel(); }
@@ -179,6 +179,20 @@ chrome.runtime.onMessage.addListener((req) => {
     }
     if (req.action === "buildChart") {
         showPerformanceChartModal();
+    }
+    if (req.action === "collectDiagnostics") {
+        sendResponse?.({
+            version: chrome.runtime.getManifest?.().version || '3.9.0',
+            route: location.pathname.replace(/\d+/g, ':id'),
+            selectors: {
+                table: document.querySelectorAll('table').length,
+                markCellById: document.querySelectorAll('[data-test-id*="markCell"]').length,
+                markCellByComp: document.querySelectorAll('[data-test-component*="markCell"]').length,
+                bottomDock: Boolean(document.getElementById('mesh-bottom-dock')),
+                taskCenter: Boolean(document.getElementById('mesh-task-center')),
+                controlPanelMode: Boolean(document.querySelector('[data-test-id="JournalControlPanelMode"]'))
+            }
+        });
     }
 });
 
@@ -2251,6 +2265,7 @@ function showPerformanceChartModal() {
     let groupAvg = totalMarks > 0 ? (sumMarks / totalMarks).toFixed(2) : "0.00";
     let quality = totalMarks > 0 ? (((counts[5] + counts[4]) / totalMarks) * 100).toFixed(1) : "0";
     let success = totalMarks > 0 ? (((counts[5] + counts[4] + counts[3]) / totalMarks) * 100).toFixed(1) : "0";
+    let sou = totalMarks > 0 ? (((counts[5] * 100 + counts[4] * 64 + counts[3] * 36 + counts[2] * 16) / totalMarks)).toFixed(1) : "0.0";
 
     let maxVal = Math.max(counts[5], counts[4], counts[3], counts[2], 1);
     let barH = g => Math.round((counts[g] / maxVal) * 130);
@@ -2279,7 +2294,7 @@ function showPerformanceChartModal() {
                 <button id="mesh-close-chart" style="background:transparent; border:none; color:#94a3b8; font-size:24px; cursor:pointer; padding:0 6px; line-height:1;">&times;</button>
             </div>
 
-            <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:12px;">
+            <div style="display:grid; grid-template-columns:repeat(5, 1fr); gap:10px;">
                 <div style="background:#0f172a; padding:12px; border-radius:10px; border:1px solid #334155; text-align:center;">
                     <div style="font-size:11px; color:#94a3b8; text-transform:uppercase;">Всего оценок</div>
                     <div style="font-size:22px; font-weight:700; color:#60a5fa; margin-top:4px;">${totalMarks}</div>
@@ -2295,6 +2310,10 @@ function showPerformanceChartModal() {
                 <div style="background:#0f172a; padding:12px; border-radius:10px; border:1px solid #334155; text-align:center;">
                     <div style="font-size:11px; color:#94a3b8; text-transform:uppercase;">Успеваемость</div>
                     <div style="font-size:22px; font-weight:700; color:#f59e0b; margin-top:4px;">${success}%</div>
+                </div>
+                <div style="background:#0f172a; padding:12px; border-radius:10px; border:1px solid #334155; text-align:center;" title="Степень обученности учащихся (по Симонову)">
+                    <div style="font-size:11px; color:#94a3b8; text-transform:uppercase;">СОУ</div>
+                    <div style="font-size:22px; font-weight:700; color:#38bdf8; margin-top:4px;">${sou}%</div>
                 </div>
             </div>
 
@@ -2347,7 +2366,8 @@ function showPerformanceChartModal() {
                 </div>
             </div>
 
-            <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:4px;">
+            <div style="display:flex; justify-content:flex-end; flex-wrap:wrap; gap:10px; margin-top:4px;">
+                <button id="mesh-copy-report-table" style="background:#0f766e; color:#fff; border:none; padding:8px 16px; border-radius:8px; font-size:12px; font-weight:600; cursor:pointer;">📊 Таблица для отчёта</button>
                 <button id="mesh-copy-chart-summary" style="background:#334155; color:#fff; border:none; padding:8px 16px; border-radius:8px; font-size:12px; font-weight:600; cursor:pointer;">📋 Скопировать отчет</button>
                 <button id="mesh-close-chart-btn" style="background:#2563eb; color:#fff; border:none; padding:8px 20px; border-radius:8px; font-size:12px; font-weight:600; cursor:pointer;">Закрыть</button>
             </div>
@@ -2366,8 +2386,29 @@ function showPerformanceChartModal() {
     modal.querySelector('#mesh-close-chart-btn').onclick = closeModal;
     modal.onclick = (e) => { if (e.target === modal) closeModal(); };
 
+    modal.querySelector('#mesh-copy-report-table').onclick = () => {
+        const title = (document.title || 'МЭШ').replace(/[\t\r\n]+/g, ' ').trim();
+        const tsv = [
+            'Дисциплина\tВсего оценок\t5\t4\t3\t2\tСредний балл\tУспеваемость %\tКачество %\tСОУ %',
+            `${title}\t${totalMarks}\t${counts[5]}\t${counts[4]}\t${counts[3]}\t${counts[2]}\t${groupAvg}\t${success}\t${quality}\t${sou}`
+        ].join('\n');
+        navigator.clipboard.writeText(tsv).then(() => {
+            const btn = modal.querySelector('#mesh-copy-report-table');
+            if (btn) {
+                btn.innerText = '✅ Таблица скопирована!';
+                setTimeout(() => { if (btn) btn.innerText = '📊 Таблица для отчёта'; }, 2000);
+            }
+        }).catch(() => {
+            const btn = modal.querySelector('#mesh-copy-report-table');
+            if (btn) {
+                btn.innerText = '❌ Нет доступа к буферу';
+                setTimeout(() => { if (btn) btn.innerText = '📊 Таблица для отчёта'; }, 2000);
+            }
+        });
+    };
+
     modal.querySelector('#mesh-copy-chart-summary').onclick = () => {
-        const text = `Сводка успеваемости (${document.title || 'МЭШ'}):\nВсего оценок: ${totalMarks}\nСредний балл группы: ${groupAvg}\nКачество знаний: ${quality}%\nУспеваемость: ${success}%\nПятерки: ${counts[5]}, Четверки: ${counts[4]}, Тройки: ${counts[3]}, Двойки: ${counts[2]}`;
+        const text = `Сводка успеваемости (${document.title || 'МЭШ'}):\nВсего оценок: ${totalMarks}\nСредний балл группы: ${groupAvg}\nКачество знаний: ${quality}%\nУспеваемость: ${success}%\nСОУ: ${sou}%\nПятерки: ${counts[5]}, Четверки: ${counts[4]}, Тройки: ${counts[3]}, Двойки: ${counts[2]}`;
         navigator.clipboard.writeText(text).then(() => {
             const btn = modal.querySelector('#mesh-copy-chart-summary');
             if (btn) {
