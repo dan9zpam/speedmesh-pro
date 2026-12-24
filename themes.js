@@ -1211,7 +1211,7 @@
     }
 
     function collectAdaptation(el, writes, lockedSet) {
-        if (!el || el.nodeType !== 1 || SKIP_TAGS.has(el.tagName) || isExtensionElement(el)) return;
+        if (!el || el.nodeType !== 1 || SKIP_TAGS.has(el.tagName) || el.namespaceURI === 'http://www.w3.org/2000/svg' || isExtensionElement(el)) return;
         if (el.classList && (el.classList.contains('ant-table-sticky-scroll') || el.classList.contains('ant-table-sticky-scroll-bar'))) return;
         const cs = getComputedStyle(el);
 
@@ -1535,6 +1535,12 @@
         if (req.action === "updateSettings" && req.settings && req.settings.minecraftFont !== undefined) {
             applyMinecraftFont(Boolean(req.settings.minecraftFont));
         }
+    });
+
+    chrome.storage.onChanged?.addListener((changes, area) => {
+        if (area !== 'sync') return;
+        if (changes.activeTheme) applyTheme(changes.activeTheme.newValue || 'default');
+        if (changes.minecraftFont) applyMinecraftFont(Boolean(changes.minecraftFont.newValue));
     });
 
     // Жесткий фикс: следим за SPA-переходами (включаем на /spo/, снимаем за пределами /spo/)

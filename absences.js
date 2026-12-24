@@ -241,45 +241,74 @@
         return Boolean(cell.querySelector('[data-test-component*="markCell"], [data-test-id*="markCell"]'));
     }
 
-    function resolveNameCellForRow(row) {
-        const firstCell = row.querySelector('td:first-child, [role="rowheader"]');
-        if (firstCell && !isMarkCell(firstCell)) return firstCell;
-
-        const rowKey = row.getAttribute('data-row-key');
-        if (!rowKey) return null;
-        const escapedKey = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
-            ? CSS.escape(rowKey)
-            : rowKey.replace(/["\\]/g, '\\$&');
-        const pairedRows = document.querySelectorAll(`tr[data-row-key="${escapedKey}"], [role="row"][data-row-key="${escapedKey}"]`);
-        for (const candidateRow of pairedRows) {
-            if (candidateRow === row) continue;
-            const candidateCell = candidateRow.querySelector('td:first-child, [role="rowheader"]');
-            if (candidateCell && !isMarkCell(candidateCell)) return candidateCell;
+    function clearAbsenceRiskCell(el) {
+        el.classList.remove('mesh-absence-risk-cell');
+        delete el.dataset.absenceRiskHours;
+        if (el.dataset.origTitle !== undefined) {
+            if (el.dataset.origTitle) el.title = el.dataset.origTitle;
+            else el.removeAttribute('title');
+            delete el.dataset.origTitle;
         }
-        return null;
     }
 
     function highlightAbsenceRiskRows() {
         document.querySelectorAll('.mesh-absence-risk-badge').forEach(el => el.remove());
-        document.querySelectorAll('.mesh-absence-risk-cell').forEach(el => {
-            el.classList.remove('mesh-absence-risk-cell');
-            delete el.dataset.absenceRiskHours;
-        });
-        if (!isEnabled || !location.pathname.includes('/journal')) return;
+        if (!isEnabled || !location.pathname.includes('/journal')) {
+            document.querySelectorAll('.mesh-absence-risk-cell').forEach(clearAbsenceRiskCell);
+            return;
+        }
 
         ensureAbsenceRiskStyles();
 
-        document.querySelectorAll('tr, [role="row"]').forEach(row => {
-            if (row.closest('thead, .ant-table-thead')) return;
-            const nameCell = resolveNameCellForRow(row);
-            if (!nameCell || isMarkCell(nameCell)) return;
-            const stats = parseStudentRow(row, nameCell);
-            if (!stats.isRedZone) return;
+        const rows = Array.from(document.querySelectorAll('tr, [role="row"]')).filter(
+            row => !row.closest('thead, .ant-table-thead')
+        );
+        const rowKeyMap = new Map();
+        for (const row of rows) {
+            const rowKey = row.getAttribute('data-row-key');
+            if (!rowKey || rowKeyMap.has(rowKey)) continue;
+            const firstCell = row.querySelector('td:first-child, [role="rowheader"]');
+            if (firstCell && !isMarkCell(firstCell)) {
+                rowKeyMap.set(rowKey, firstCell);
+            }
+        }
 
-            nameCell.classList.add('mesh-absence-risk-cell');
-            nameCell.dataset.absenceRiskHours = String(stats.unexcusedHours);
-            nameCell.title = `Неуважительные пропуски: ${stats.n} пар (${stats.unexcusedHours} ак. ч., ${stats.unexcusedPct}%)`;
+        const nextRiskMap = new Map();
+        for (const row of rows) {
+            const firstCell = row.querySelector('td:first-child, [role="rowheader"]');
+            let nameCell = firstCell && !isMarkCell(firstCell) ? firstCell : null;
+            if (!nameCell) {
+                const rowKey = row.getAttribute('data-row-key');
+                if (rowKey) nameCell = rowKeyMap.get(rowKey) || null;
+            }
+            if (!nameCell || isMarkCell(nameCell)) continue;
+            const stats = parseStudentRow(row, nameCell);
+            if (!stats.isRedZone) continue;
+
+            nextRiskMap.set(nameCell, {
+                hours: String(stats.unexcusedHours),
+                title: `Неуважительные пропуски: ${stats.n} пар (${stats.unexcusedHours} ак. ч., ${stats.unexcusedPct}%)`
+            });
+        }
+
+        document.querySelectorAll('.mesh-absence-risk-cell').forEach(el => {
+            if (!nextRiskMap.has(el)) clearAbsenceRiskCell(el);
         });
+
+        for (const [nameCell, info] of nextRiskMap) {
+            if (nameCell.dataset.origTitle === undefined) {
+                nameCell.dataset.origTitle = nameCell.getAttribute('title') || '';
+            }
+            if (!nameCell.classList.contains('mesh-absence-risk-cell')) {
+                nameCell.classList.add('mesh-absence-risk-cell');
+            }
+            if (nameCell.dataset.absenceRiskHours !== info.hours) {
+                nameCell.dataset.absenceRiskHours = info.hours;
+            }
+            if (nameCell.title !== info.title) {
+                nameCell.title = info.title;
+            }
+        }
     }
 
     document.addEventListener('SpeedmeshDOMReady', highlightAbsenceRiskRows);

@@ -576,18 +576,21 @@
     }
 
     const observer = new MutationObserver((mutations) => {
-        mutations.forEach((m) => {
-            m.addedNodes.forEach(node => {
+        for (let i = 0; i < mutations.length; i++) {
+            const added = mutations[i].addedNodes;
+            if (!added || added.length === 0) continue;
+            for (let j = 0; j < added.length; j++) {
+                const node = added[j];
                 if (node.nodeType === 1 && node.classList) {
                     const isSuccess = node.classList.contains('api-success-badge');
                     const isPhantom = node.classList.contains('mesh-phantom-grade');
-                    if (!isSuccess && !isPhantom) return;
+                    if (!isSuccess && !isPhantom) continue;
                     const txt = node.textContent || '';
                     if (isSuccess && txt.includes('✅')) processNewGrade(txt);
                     if (txt.includes('🗑️')) unlockBadge('undo_master');
                 }
-            });
-        });
+            }
+        }
     });
 
     let idleTimer; let deepIdleTimer; let idleCount = 0; let lastIdleReset = 0;

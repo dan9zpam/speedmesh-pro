@@ -209,3 +209,54 @@ test('full modal flow loads plan, matches Library materials, and saves via PUT',
     assert.equal(savedScripts[0].uuid, 'mat-1');
     assert.deepEqual(savedScripts[0].learningTargets, { forLesson: true, forHome: true });
 });
+
+test('wizard rejects non-numeric Plan ID and blocks save when both target columns are unchecked', async (t) => {
+    const { w, wiz } = loadWizard(t);
+    let fetchCalls = 0;
+    w.fetch = async (url, opts) => {
+        fetchCalls++;
+        if (url.endsWith('/lesson_plans/777') && (!opts || opts.method === 'GET')) {
+            return {
+                ok: true,
+                status: 200,
+                json: async () => ({
+                    id: 777,
+                    name: 'Информатика',
+                    modules: [{ name: 'М1', topics: [{ name: 'Т1', lessons: [{ id: 1, name: 'Тема 1', scripts: '[]' }] }] }]
+                })
+            };
+        }
+        if (url.includes('/api/lib/search/v3/materials')) {
+            return { ok: true, status: 200, json: async () => ({ data: [{ uuid: 'm1', original_uuid: 'm1', name: 'Мат', type: 'Test' }] }) };
+        }
+        if (url.includes('/api/materials/v3/materials/bulk/uuids')) {
+            return { ok: true, status: 200, json: async () => [{ uuid: 'm1' }] };
+        }
+        return { ok: false, status: 500 };
+    };
+
+    wiz.open();
+    const idInput = w.document.getElementById('mesh-wiz-plan-id');
+    const statusEl = w.document.getElementById('mesh-wiz-status');
+    idInput.value = 'abc-123';
+    await w.document.getElementById('mesh-wiz-load-btn').click();
+    assert.equal(fetchCalls, 0);
+    assert.ok(statusEl.textContent.includes('только из цифр'));
+
+    idInput.value = '777';
+    await w.document.getElementById('mesh-wiz-load-btn').click();
+    await new Promise(r => setTimeout(r, 40));
+    await w.document.getElementById('mesh-wiz-match-btn').click();
+    const saveBtn = w.document.getElementById('mesh-wiz-save-btn');
+    for (let i = 0; i < 20 && saveBtn.disabled; i++) {
+        await new Promise(r => setTimeout(r, 20));
+    }
+    assert.equal(saveBtn.disabled, false);
+
+    w.document.getElementById('mesh-wiz-for-lesson').checked = false;
+    w.document.getElementById('mesh-wiz-for-home').checked = false;
+    const beforeSaveCalls = fetchCalls;
+    await saveBtn.click();
+    assert.equal(fetchCalls, beforeSaveCalls);
+    assert.ok(statusEl.textContent.includes('хотя бы одну колонку'));
+});

@@ -119,19 +119,24 @@ let initInterval = setInterval(() => {
         let speedmeshDebounceTimer = null;
         let globalObserver;
         const observePage = () => globalObserver.observe(document.body, { childList: true, subtree: true, characterData: true });
+        const safeRun = (fn) => {
+            try { fn(); } catch (err) { console.error('Speedmesh:', err); }
+        };
         const triggerSpeedmeshUpdate = () => {
             globalObserver.disconnect();
             try {
                 if (!isRobotActive) {
                     if (window.location.href.includes('/journal') && isAbsenceModeActive()) {
-                        removePhantomsAndPanel();
-                        colorizeAverageGrades();
+                        safeRun(removePhantomsAndPanel);
+                        safeRun(colorizeAverageGrades);
+                        safeRun(renameJournalTab);
                         return;
                     }
-                    runCoreLogic();
-                    colorizeAverageGrades();
-                    highlightLowGradeCountStudents();
-                    document.dispatchEvent(new CustomEvent('SpeedmeshDOMReady'));
+                    safeRun(runCoreLogic);
+                    safeRun(colorizeAverageGrades);
+                    safeRun(highlightLowGradeCountStudents);
+                    safeRun(renameJournalTab);
+                    safeRun(() => document.dispatchEvent(new CustomEvent('SpeedmeshDOMReady')));
                 }
             } finally { observePage(); }
         };
@@ -164,6 +169,18 @@ let initInterval = setInterval(() => {
             triggerSpeedmeshUpdate();
         }, 300);
         triggerSpeedmeshUpdate();
+        chrome.storage.onChanged?.addListener((changes, area) => {
+            if (area !== 'sync') return;
+            if (changes.autoGrader) {
+                extSettings.autoGrader = changes.autoGrader.newValue !== false;
+                if (!extSettings.autoGrader) { meshAbortProcess = true; removePhantomsAndPanel(); }
+            }
+            if (changes.highlightGrades) {
+                extSettings.highlightGrades = changes.highlightGrades.newValue !== false;
+                if (extSettings.highlightGrades) colorizeAverageGrades();
+                else clearColoredAverageGrades();
+            }
+        });
     }
 }, 50);
 
@@ -800,7 +817,9 @@ function clearColoredAverageGrades() {
 function colorizeAverageGrades() {
     if (!extSettings.highlightGrades || !location.pathname.includes('/journal')) return;
     document.querySelectorAll('td, [role="cell"], [role="gridcell"]').forEach(cell => {
+        if (cell.closest('thead, .ant-table-thead')) return;
         const text = (cell.textContent || '').trim();
+        if (!cell.dataset.meshColored && (text.length < 3 || text.length > 5)) return;
         const target = cell.querySelector('div, span') || cell;
         if (/^[2-5][.,]\d{1,2}$/.test(text)) {
             let fAvg = parseFloat(text.replace(',', '.'));
@@ -2211,7 +2230,7 @@ document.addEventListener('contextmenu', async (e) => {
 
 // --- АВТО-ПЕРЕИМЕНОВАНИЕ ВКЛАДКИ ---
 let lastRenamedJournalHref = '';
-setInterval(() => {
+function renameJournalTab() {
     if (document.hidden || !window.location.href.includes('/journal')) return;
     if (lastRenamedJournalHref === window.location.href) return;
 
@@ -2230,7 +2249,7 @@ setInterval(() => {
         }
         lastRenamedJournalHref = window.location.href;
     }
-}, 3000);
+}
 
 // --- ГРАФИК И АНАЛИТИКА УСПЕВАЕМОСТИ ---
 function showPerformanceChartModal() {

@@ -215,16 +215,17 @@
     }
 
     function cleanTopicForSearch(topic) {
-        let s = String(topic || '').replace(/\s+/g, ' ').trim();
-        if (!s) return [];
+        const orig = String(topic || '').replace(/\s+/g, ' ').trim();
+        if (!orig) return [];
         // Удаляем номера, префиксы вида "Тема 1.2.", "ЛР №3:", "ПЗ №2.", "Практическая работа №1:"
-        s = s
+        const s = orig
             .replace(/^\s*(?:тема|раздел|модуль|урок|занятие|лр|пз|лабораторная\s+работа|практическая\s+работа|практическое\s+занятие)\s*(?:№|n)?\s*[\d.]*\s*[:.\-–)]*\s*/i, '')
             .replace(/^\s*\d+(?:\.\d+)*[.)]\s*/, '')
             .trim();
 
         const candidates = [];
         if (s) candidates.push(s);
+        else candidates.push(orig);
         if (s.includes(':')) {
             const part = s.split(':')[0].trim();
             if (part.length >= 3) candidates.push(part);
@@ -596,6 +597,7 @@
 
             previewEl.querySelectorAll('.mesh-wiz-row-retry').forEach(btn => {
                 btn.onclick = async () => {
+                    if (abortController) return;
                     const i = Number(btn.dataset.idx);
                     const qInput = previewEl.querySelector(`.mesh-wiz-row-q[data-idx="${i}"]`);
                     const q = (qInput?.value || matchedRows[i].displayName).trim();
@@ -620,6 +622,10 @@
             const pid = planIdInput.value.trim();
             if (!pid) {
                 statusEl.textContent = 'Введите ID КТП.';
+                return;
+            }
+            if (!/^\d+$/.test(pid)) {
+                statusEl.textContent = 'ID КТП должен состоять только из цифр.';
                 return;
             }
             loadBtn.disabled = true;
@@ -673,6 +679,7 @@
             }
 
             abortController = new AbortController();
+            loadBtn.disabled = true;
             matchBtn.style.display = 'none';
             stopBtn.style.display = 'inline-block';
             statusEl.textContent = `Генерация поисковых запросов для ${targets.length} уроков...`;
@@ -722,11 +729,17 @@
                         matchedCount++;
                     }
                 }
-                statusEl.textContent = `Подобрано материалов: ${matchedCount} из ${targets.length}. Проверьте список и нажмите «Сохранить в КТП».`;
+                const wasAborted = abortController.signal.aborted;
+                if (!wasAborted) {
+                    statusEl.textContent = `Подобрано материалов: ${matchedCount} из ${targets.length}. Проверьте список и нажмите «Сохранить в КТП».`;
+                } else {
+                    statusEl.textContent = `Подбор остановлен. Успели подобрать: ${matchedCount} из ${targets.length}.`;
+                }
                 renderPreview();
             } catch (err) {
                 statusEl.textContent = `Ошибка подбора: ${err.message}`;
             } finally {
+                loadBtn.disabled = false;
                 matchBtn.style.display = 'inline-block';
                 stopBtn.style.display = 'none';
                 abortController = null;
@@ -742,6 +755,10 @@
             if (!loadedPlan) return;
             const forLesson = modal.querySelector('#mesh-wiz-for-lesson').checked;
             const forHome = modal.querySelector('#mesh-wiz-for-home').checked;
+            if (!forLesson && !forHome) {
+                statusEl.textContent = 'Выберите хотя бы одну колонку: «К занятию» или «На дом (ДЗ)».';
+                return;
+            }
             const selected = matchedRows.filter(r => r.checked && r.material);
             if (selected.length === 0) return;
 
@@ -763,12 +780,22 @@
                 await saveLessonPlan(updatedPlan);
                 loadedPlan = updatedPlan;
                 flatLessons = flattenPlanLessons(loadedPlan);
+                const countByPos = new Map(flatLessons.map(l => [`${l.moduleIdx}:${l.topicIdx}:${l.lessonIdx}`, l.scriptsCount]));
+                matchedRows.forEach(r => {
+                    const nextCnt = countByPos.get(`${r.moduleIdx}:${r.topicIdx}:${lKey(r)}`);
+                    if (nextCnt !== undefined) r.scriptsCount = nextCnt;
+                });
+                renderPreview();
                 statusEl.textContent = `✅ Готово! В КТП сохранено материалов: ${attachedCount}. Не забудьте нажать «Пересчитать» / «Опубликовать» в МЭШ.`;
             } catch (err) {
                 statusEl.textContent = `Ошибка сохранения: ${err.message}`;
                 saveBtn.disabled = false;
             }
         };
+
+        function lKey(r) {
+            return r.lessonIdx;
+        }
 
         document.body.appendChild(modal);
     }
