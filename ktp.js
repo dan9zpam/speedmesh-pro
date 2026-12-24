@@ -355,6 +355,10 @@
         panel.querySelector('#ktp-btn-log').onclick = downloadLog;
         task?.action('Скачать лог', downloadLog);
         task?.finish(fail > 0 ? 'error' : task?.cancelled ? 'cancelled' : 'done', `Успешно: ${success}. Ошибок: ${fail}.`);
+        if (success > 0) {
+            try { chrome.storage?.local?.set?.({ meshKtpRecalcPending: Date.now() }); } catch {}
+            try { window.dispatchEvent(new CustomEvent('speedmesh:ktpUpdated', { detail: { success } })); } catch {}
+        }
         } catch (error) {
             task?.finish('error', 'Обработка прервана: ' + error.message);
             const panel = document.getElementById('mesh-ktp-panel');

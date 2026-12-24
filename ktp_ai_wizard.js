@@ -423,7 +423,171 @@
         return m ? m[1] : '';
     }
 
-    function openKtpAiWizard() {
+    function buildKtpPlanByHours(rawTopics, {
+        courseHours,
+        theoreticHours = 0,
+        practicalHours = 0,
+        attestationHours = 0,
+        hoursPerLesson = 2,
+        moduleName = 'Модуль 1',
+        topicName = 'Основной раздел'
+    } = {}) {
+        const totalH = Number(courseHours) || 0;
+        const thH = Number(theoreticHours) || 0;
+        const prH = Number(practicalHours) || 0;
+        const attH = Number(attestationHours) || 0;
+        const stepH = Math.max(1, Number(hoursPerLesson) || 2);
+
+        if (totalH <= 0) throw new Error('Укажите общее количество часов (> 0).');
+        if (thH + prH + attH !== totalH) {
+            throw new Error(`Сумма часов (${thH} + ${prH} + ${attH} = ${thH + prH + attH}) не совпадает с общим объёмом (${totalH}).`);
+        }
+
+        const theoryCount = Math.round(thH / stepH);
+        const practiceCount = Math.round(prH / stepH);
+        const attestationCount = Math.round(attH / stepH);
+        const totalLessons = theoryCount + practiceCount + attestationCount;
+        if (totalLessons <= 0) throw new Error('Количество занятий должно быть больше 0.');
+
+        const parsedTopics = (Array.isArray(rawTopics) ? rawTopics : String(rawTopics || '').split(/\r?\n/))
+            .map(s => String(s || '').replace(/^\s*\d+[.)\t]\s*/, '').trim())
+            .filter(Boolean);
+
+        const lessons = [];
+        for (let idx = 0; idx < totalLessons; idx++) {
+            const isTheory = idx < theoryCount;
+            const isPractice = idx >= theoryCount && idx < theoryCount + practiceCount;
+            const isAttest = idx >= theoryCount + practiceCount;
+
+            const fallbackTitle = isAttest
+                ? `Промежуточная аттестация ${idx - theoryCount - practiceCount + 1}`
+                : isPractice
+                    ? `Практическое занятие №${idx - theoryCount + 1}`
+                    : `Теоретическое занятие №${idx + 1}`;
+            const name = parsedTopics[idx] || fallbackTitle;
+
+            lessons.push({
+                id: null,
+                name,
+                ordinal: idx + 1,
+                scripts: '[]',
+                theme_frame_ids: [],
+                controllable_items: [],
+                lesson_type_spo_id: isTheory ? 1 : 2,
+                is_intermediate_attestation: isAttest,
+                is_hw_planned: false,
+                is_test_planned: false
+            });
+        }
+
+        return {
+            modules: [{
+                id: null,
+                name: moduleName,
+                ordinal: 1,
+                topics: [{
+                    id: null,
+                    name: topicName,
+                    ordinal: 1,
+                    repeatable: false,
+                    lessons
+                }]
+            }],
+            stats: {
+                totalLessons,
+                theoryCount,
+                practiceCount,
+                attestationCount,
+                totalHours: totalH
+            }
+        };
+    }
+
+    async function createKtpFromScratch(header = {}, modules = []) {
+        const headers = getAuthHeaders('ppktpw');
+        const profileId = Number(headers['Profile-Id'] || headers['profile-id']) || null;
+        const ownerIds = Array.isArray(header.owner_ids) && header.owner_ids.length > 0
+            ? header.owner_ids
+            : (profileId ? [profileId] : []);
+
+        const name = String(header.name || '').trim();
+        if (!name) throw new Error('Укажите название КТП в шапке.');
+
+        const parentPayload = {
+            name,
+            discipline_code: header.discipline_code || '',
+            subject_id: Number(header.subject_id) || null,
+            profession_specialty_id: Number(header.profession_specialty_id) || null,
+            qualification_id: Number(header.qualification_id) || null,
+            education_from_id: Number(header.education_from_id) || 1,
+            start_year_id: Number(header.start_year_id) || 14,
+            class_level_ids: Array.isArray(header.class_level_ids) ? header.class_level_ids : [Number(header.class_level_id) || 15],
+            is_advanced: false,
+            is_system: false,
+            is_template: true,
+            status: 'PUBLISHED',
+            owner_ids: ownerIds,
+            main_book: '{}',
+            books: [],
+            knowledge_field_id: Number(header.knowledge_field_id) || null
+        };
+
+        const parentRes = await fetch('https://school.mos.ru/api/profeducation/plan/teacher/v1/lesson_plans/parent', {
+            method: 'POST',
+            headers,
+            credentials: 'include',
+            body: JSON.stringify(parentPayload)
+        });
+        if (!parentRes.ok) {
+            const txt = await parentRes.text().catch(() => '');
+            throw new Error(`Ошибка создания родительского ТП (HTTP ${parentRes.status}): ${txt.slice(0, 160)}`);
+        }
+        const parentData = await parentRes.json();
+        const parentId = parentData?.id;
+        if (!parentId) throw new Error('Сервер не вернул ID родительского ТП.');
+
+        const childBase = {
+            name,
+            status: 'published',
+            academic_year_id: Number(header.start_year_id) || 14,
+            is_template: true,
+            class_level_id: Number(header.class_level_id) || 15,
+            course_lesson_plan_spo_id: parentId,
+            subject_id: Number(header.subject_id) || null,
+            discipline_code: header.discipline_code || '',
+            profession_specialty_id: Number(header.profession_specialty_id) || null,
+            qualification_id: Number(header.qualification_id) || null,
+            knowledge_field_id: Number(header.knowledge_field_id) || null,
+            parent_subject_id: null,
+            owner_ids: ownerIds,
+            study_level_id: 1,
+            course_hours: Number(header.course_hours) || 0,
+            theoretic_hours: Number(header.theoretic_hours) || 0,
+            practical_hours: Number(header.practical_hours) || 0,
+            attestation_hours: Number(header.attestation_hours) || 0,
+            modules: []
+        };
+
+        const childRes = await fetch('https://school.mos.ru/api/profeducation/plan/teacher/v1/lesson_plans', {
+            method: 'POST',
+            headers,
+            credentials: 'include',
+            body: JSON.stringify(childBase)
+        });
+        if (!childRes.ok) {
+            const txt = await childRes.text().catch(() => '');
+            throw new Error(`Ошибка создания дочернего ТП (HTTP ${childRes.status}): ${txt.slice(0, 160)}`);
+        }
+        const childData = await childRes.json();
+        const childId = childData?.id;
+        if (!childId) throw new Error('Сервер не вернул ID дочернего ТП.');
+
+        const fullPlan = { ...childBase, id: childId, modules };
+        await saveLessonPlan(fullPlan);
+        return { parentId, childId, plan: fullPlan };
+    }
+
+    function openKtpAiWizard({ initialMode = 'plan' } = {}) {
         document.getElementById('mesh-ktp-ai-wizard-modal')?.remove();
 
         let savedIds = [];
@@ -466,9 +630,26 @@
                 <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
                     <button type="button" class="mesh-wiz-tab" data-mode="plan" style="background:#4f46e5;color:#fff;border:none;border-radius:8px;padding:6px 12px;cursor:pointer;font-weight:600;">Из открытого КТП</button>
                     <button type="button" class="mesh-wiz-tab" data-mode="topics" style="background:#334155;color:#cbd5e1;border:none;border-radius:8px;padding:6px 12px;cursor:pointer;font-weight:600;">Из списка тем (РПД/Excel)</button>
+                    <button type="button" class="mesh-wiz-tab" data-mode="create" style="background:#334155;color:#cbd5e1;border:none;border-radius:8px;padding:6px 12px;cursor:pointer;font-weight:600;">Создать КТП с нуля</button>
                     <label style="display:flex;align-items:center;gap:5px;margin-left:auto;cursor:pointer;font-size:12px;">
                         <input id="mesh-wiz-skip-filled" type="checkbox" checked> Пропускать уроки с материалами
                     </label>
+                </div>
+
+                <div id="mesh-wiz-create-box" style="display:none;flex-direction:column;gap:8px;background:#0f172a;padding:10px;border-radius:10px;border:1px solid #334155;">
+                    <div style="display:grid;grid-template-columns:1fr 120px auto;gap:6px;align-items:center;">
+                        <input id="mesh-wiz-new-name" type="text" placeholder="Название дисциплины / КТП (например: МДК.01.01)" style="padding:6px 8px;border-radius:6px;border:1px solid #475569;background:#1e293b;color:#f8fafc;font-size:12px;">
+                        <input id="mesh-wiz-new-code" type="text" placeholder="Код (МДК.01.01)" style="padding:6px 8px;border-radius:6px;border:1px solid #475569;background:#1e293b;color:#f8fafc;font-size:12px;">
+                        <button type="button" id="mesh-wiz-pull-meta" style="background:#334155;color:#fff;border:none;border-radius:6px;padding:6px 10px;cursor:pointer;font-size:11px;font-weight:600;">Подтянуть метаданные из КТП</button>
+                    </div>
+                    <div style="display:grid;grid-template-columns:repeat(6, 1fr);gap:6px;font-size:11px;">
+                        <label>Всего ч.<input id="mesh-wiz-h-total" type="number" min="2" value="36" style="width:100%;padding:4px;border-radius:6px;border:1px solid #475569;background:#1e293b;color:#f8fafc;"></label>
+                        <label>Теория ч.<input id="mesh-wiz-h-th" type="number" min="0" value="16" style="width:100%;padding:4px;border-radius:6px;border:1px solid #475569;background:#1e293b;color:#f8fafc;"></label>
+                        <label>Практ. ч.<input id="mesh-wiz-h-pr" type="number" min="0" value="18" style="width:100%;padding:4px;border-radius:6px;border:1px solid #475569;background:#1e293b;color:#f8fafc;"></label>
+                        <label>Аттест. ч.<input id="mesh-wiz-h-att" type="number" min="0" value="2" style="width:100%;padding:4px;border-radius:6px;border:1px solid #475569;background:#1e293b;color:#f8fafc;"></label>
+                        <label>База<select id="mesh-wiz-edu-from" style="width:100%;padding:4px;border-radius:6px;border:1px solid #475569;background:#1e293b;color:#f8fafc;"><option value="1">9 кл</option><option value="2">11 кл</option></select></label>
+                        <label>Курс<select id="mesh-wiz-course-lvl" style="width:100%;padding:4px;border-radius:6px;border:1px solid #475569;background:#1e293b;color:#f8fafc;"><option value="15">1 курс</option><option value="16">2 курс</option><option value="17">3 курс</option><option value="18">4 курс</option></select></label>
+                    </div>
                 </div>
 
                 <div id="mesh-wiz-topics-box" style="display:none;flex-direction:column;gap:6px;">
@@ -499,7 +680,8 @@
         let loadedPlan = null;
         let flatLessons = [];
         let matchedRows = [];
-        let activeMode = 'plan';
+        let activeMode = initialMode || 'plan';
+        let copiedMeta = {};
         let abortController = null;
         const searchCache = new Map();
 
@@ -511,6 +693,7 @@
         const saveBtn = modal.querySelector('#mesh-wiz-save-btn');
         const statusEl = modal.querySelector('#mesh-wiz-status');
         const previewEl = modal.querySelector('#mesh-wiz-preview');
+        const createBox = modal.querySelector('#mesh-wiz-create-box');
         const topicsBox = modal.querySelector('#mesh-wiz-topics-box');
         const topicsText = modal.querySelector('#mesh-wiz-topics-text');
         const engineBadge = modal.querySelector('#mesh-wiz-engine');
@@ -544,17 +727,49 @@
             if (planSelect.value) planIdInput.value = planSelect.value;
         };
 
+        function applyModeUi(mode) {
+            activeMode = mode;
+            modal.querySelectorAll('.mesh-wiz-tab').forEach(b => {
+                const isAct = b.dataset.mode === activeMode;
+                b.style.background = isAct ? '#4f46e5' : '#334155';
+                b.style.color = isAct ? '#fff' : '#cbd5e1';
+            });
+            topicsBox.style.display = activeMode === 'topics' || activeMode === 'create' ? 'flex' : 'none';
+            createBox.style.display = activeMode === 'create' ? 'flex' : 'none';
+            saveBtn.textContent = activeMode === 'create' ? '✨ Создать КТП в МЭШ' : '💾 Сохранить в КТП';
+        }
+
         modal.querySelectorAll('.mesh-wiz-tab').forEach(btn => {
-            btn.onclick = () => {
-                activeMode = btn.dataset.mode;
-                modal.querySelectorAll('.mesh-wiz-tab').forEach(b => {
-                    const isAct = b === btn;
-                    b.style.background = isAct ? '#4f46e5' : '#334155';
-                    b.style.color = isAct ? '#fff' : '#cbd5e1';
-                });
-                topicsBox.style.display = activeMode === 'topics' ? 'flex' : 'none';
-            };
+            btn.onclick = () => applyModeUi(btn.dataset.mode);
         });
+        applyModeUi(activeMode);
+
+        modal.querySelector('#mesh-wiz-pull-meta').onclick = async () => {
+            const pid = planIdInput.value.trim();
+            if (!/^\d+$/.test(pid)) {
+                statusEl.textContent = 'Укажите числовой ID КТП, чтобы подтянуть метаданные.';
+                return;
+            }
+            try {
+                const refPlan = await loadLessonPlan(pid);
+                copiedMeta = {
+                    subject_id: refPlan.subject_id,
+                    profession_specialty_id: refPlan.profession_specialty_id,
+                    qualification_id: refPlan.qualification_id,
+                    knowledge_field_id: refPlan.knowledge_field_id,
+                    start_year_id: refPlan.academic_year_id || refPlan.start_year_id || 14
+                };
+                if (!modal.querySelector('#mesh-wiz-new-name').value && refPlan.name) {
+                    modal.querySelector('#mesh-wiz-new-name').value = refPlan.name;
+                }
+                if (!modal.querySelector('#mesh-wiz-new-code').value && refPlan.discipline_code) {
+                    modal.querySelector('#mesh-wiz-new-code').value = refPlan.discipline_code;
+                }
+                statusEl.textContent = `Метаданные подтянуты из плана «${refPlan.name || pid}».`;
+            } catch (err) {
+                statusEl.textContent = `Ошибка загрузки метаданных: ${err.message}`;
+            }
+        };
 
         function renderPreview() {
             if (matchedRows.length === 0) {
@@ -650,7 +865,25 @@
         };
 
         matchBtn.onclick = async () => {
-            if (!loadedPlan) {
+            if (activeMode === 'create') {
+                try {
+                    const built = buildKtpPlanByHours(topicsText.value, {
+                        courseHours: modal.querySelector('#mesh-wiz-h-total').value,
+                        theoreticHours: modal.querySelector('#mesh-wiz-h-th').value,
+                        practicalHours: modal.querySelector('#mesh-wiz-h-pr').value,
+                        attestationHours: modal.querySelector('#mesh-wiz-h-att').value
+                    });
+                    loadedPlan = {
+                        id: null,
+                        name: modal.querySelector('#mesh-wiz-new-name').value.trim() || 'Новый КТП',
+                        modules: built.modules
+                    };
+                    flatLessons = flattenPlanLessons(loadedPlan);
+                } catch (err) {
+                    statusEl.textContent = `Ошибка расчёта часов: ${err.message}`;
+                    return;
+                }
+            } else if (!loadedPlan) {
                 await loadBtn.onclick();
                 if (!loadedPlan) return;
             }
@@ -777,6 +1010,22 @@
                         forHome
                     }))
                 );
+                if (activeMode === 'create') {
+                    const created = await createKtpFromScratch({
+                        ...copiedMeta,
+                        name: modal.querySelector('#mesh-wiz-new-name').value.trim() || loadedPlan.name,
+                        discipline_code: modal.querySelector('#mesh-wiz-new-code').value.trim(),
+                        course_hours: Number(modal.querySelector('#mesh-wiz-h-total').value),
+                        theoretic_hours: Number(modal.querySelector('#mesh-wiz-h-th').value),
+                        practical_hours: Number(modal.querySelector('#mesh-wiz-h-pr').value),
+                        attestation_hours: Number(modal.querySelector('#mesh-wiz-h-att').value),
+                        education_from_id: Number(modal.querySelector('#mesh-wiz-edu-from').value),
+                        class_level_id: Number(modal.querySelector('#mesh-wiz-course-lvl').value)
+                    }, updatedPlan.modules);
+                    loadedPlan = created.plan;
+                    statusEl.textContent = `✅ КТП создан в МЭШ (ID: ${created.childId}), материалов прикреплено: ${attachedCount}.`;
+                    return;
+                }
                 await saveLessonPlan(updatedPlan);
                 loadedPlan = updatedPlan;
                 flatLessons = flattenPlanLessons(loadedPlan);
@@ -810,6 +1059,8 @@
         searchLibraryMaterials,
         validateMaterialUuids,
         generateSearchQueriesBatch,
-        flattenPlanLessons
+        flattenPlanLessons,
+        buildKtpPlanByHours,
+        createKtpFromScratch
     };
 })();

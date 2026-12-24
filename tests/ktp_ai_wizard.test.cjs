@@ -12,7 +12,8 @@ function loadWizard(t, url = 'https://school.mos.ru/spo/teacher/study-process/pl
     });
     const w = dom.window;
     t.after(() => w.close());
-    w.document.cookie = 'aupd_token=tok123; profile_id=999';
+    w.document.cookie = 'aupd_token=tok123';
+    w.document.cookie = 'profile_id=999';
     w.chrome = {
         storage: {
             sync: { get: (_keys, cb) => cb({ ollamaEnabled: false }) }
@@ -259,4 +260,72 @@ test('wizard rejects non-numeric Plan ID and blocks save when both target column
     await saveBtn.click();
     assert.equal(fetchCalls, beforeSaveCalls);
     assert.ok(statusEl.textContent.includes('хотя бы одну колонку'));
+});
+
+test('buildKtpPlanByHours builds exact lesson counts matching hours and validates mismatched sums', (t) => {
+    const { wiz } = loadWizard(t);
+    assert.throws(() => wiz.buildKtpPlanByHours('Тема 1', {
+        courseHours: 10, theoreticHours: 4, practicalHours: 4, attestationHours: 0
+    }), /не совпадает/);
+
+    const built = wiz.buildKtpPlanByHours('Введение\nАлгоритмы\nПрактика 1', {
+        courseHours: 10,
+        theoreticHours: 4,
+        practicalHours: 4,
+        attestationHours: 2,
+        hoursPerLesson: 2
+    });
+    assert.equal(built.stats.totalLessons, 5);
+    assert.equal(built.stats.theoryCount, 2);
+    assert.equal(built.stats.practiceCount, 2);
+    assert.equal(built.stats.attestationCount, 1);
+
+    const lessons = built.modules[0].topics[0].lessons;
+    assert.equal(lessons.length, 5);
+    assert.equal(lessons[0].lesson_type_spo_id, 1);
+    assert.equal(lessons[2].lesson_type_spo_id, 2);
+    assert.equal(lessons[4].is_intermediate_attestation, true);
+    assert.equal(lessons[0].name, 'Введение');
+    assert.ok(lessons[3].name.includes('Практическое занятие'));
+});
+
+test('createKtpFromScratch executes parent POST -> child POST -> PUT modules with dynamic owner_id', async (t) => {
+    const { w, wiz } = loadWizard(t);
+    const calls = [];
+    w.fetch = async (url, opts) => {
+        calls.push({ url, method: opts.method, body: JSON.parse(opts.body) });
+        if (url.endsWith('/lesson_plans/parent')) {
+            return { ok: true, status: 200, json: async () => ({ id: 901 }) };
+        }
+        if (url.endsWith('/lesson_plans') && opts.method === 'POST') {
+            return { ok: true, status: 200, json: async () => ({ id: 902 }) };
+        }
+        if (url.endsWith('/lesson_plans/902') && opts.method === 'PUT') {
+            return { ok: true, status: 200, json: async () => ({ id: 902 }) };
+        }
+        return { ok: false, status: 500 };
+    };
+
+    const built = wiz.buildKtpPlanByHours('Урок 1\nУрок 2', {
+        courseHours: 4, theoreticHours: 2, practicalHours: 2, attestationHours: 0
+    });
+    const res = await wiz.createKtpFromScratch({
+        name: 'МДК.01.01',
+        discipline_code: 'МДК.01.01',
+        subject_id: 11,
+        profession_specialty_id: 22,
+        qualification_id: 33,
+        knowledge_field_id: 44,
+        course_hours: 4,
+        theoretic_hours: 2,
+        practical_hours: 2,
+        attestation_hours: 0
+    }, built.modules);
+
+    assert.equal(res.parentId, 901);
+    assert.equal(res.childId, 902);
+    assert.equal(calls.length, 3);
+    assert.deepEqual([...calls[0].body.owner_ids], [999]);
+    assert.equal(calls[1].body.course_lesson_plan_spo_id, 901);
+    assert.equal(calls[2].body.modules[0].topics[0].lessons.length, 2);
 });

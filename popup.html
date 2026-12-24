@@ -86,7 +86,7 @@
 <body>
  <div class="header">
   <div class="header-top">
-   <h2>Speedmesh <span class="version-badge">v3.9.0</span></h2>
+   <h2>Speedmesh <span class="version-badge">v3.10.0</span></h2>
    <div class="top-buttons">
     <button id="btn-guide" class="top-btn">Справка</button>
     <button id="btn-trophies" class="top-btn">Награды</button>
@@ -113,6 +113,14 @@
   </div>
  </div>
 
+ <div id="missing-grades-banner" style="display:none; background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.45); color: #fbbf24; padding: 7px 10px; font-size: 11px; font-weight: 600; border-radius: 8px; margin: 8px 12px 0; align-items: center; justify-content: space-between; gap: 6px;">
+  <span id="missing-grades-text" style="flex:1; min-width:0;">Есть дни без оценок</span>
+  <div style="display:flex; align-items:center; gap:4px; flex-shrink:0;">
+   <button id="missing-grades-open-btn" type="button" style="background:#f59e0b; color:#111827; border:none; border-radius:6px; padding:3px 7px; font-size:10px; font-weight:700; cursor:pointer;">Открыть</button>
+   <button id="missing-grades-dismiss-btn" type="button" title="Скрыть на сегодня" style="background:transparent; color:#fbbf24; border:none; font-size:14px; line-height:1; cursor:pointer; padding:0 3px;">×</button>
+  </div>
+ </div>
+
  <div class="content">
   <!-- TAB 1: ГЛАВНОЕ -->
   <div class="tab-panel active" data-panel="main">
@@ -133,6 +141,15 @@
       <button id="refreshPageBtn" class="btn-icon" title="Обновить страницу МЭШ">Обн.</button>
       <label class="switch"><input type="checkbox" id="autoGrader"><span class="slider"></span></label>
      </div>
+    </div>
+   </div>
+   <div class="card" style="--accent: #10b981;">
+    <div class="card-header">
+     <div>
+      <div class="card-title">Авто-домики (ДЗ из Библиотеки)</div>
+      <div class="card-desc">Делает домики зелёными и подбирает материалы к темам</div>
+     </div>
+     <label class="switch"><input type="checkbox" id="autoGreenHouses"><span class="slider"></span></label>
     </div>
    </div>
    <div class="card" style="--accent: #3b82f6;">
@@ -356,6 +373,15 @@
       <div class="card-desc">Ускоряет загрузку страниц МЭШ</div>
      </div>
      <label class="switch"><input type="checkbox" id="ghostMode"><span class="slider"></span></label>
+    </div>
+   </div>
+   <div class="card" style="--accent: #10b981;">
+    <div class="card-header">
+     <div>
+      <div class="card-title">Авто-домики (ДЗ из Библиотеки)</div>
+      <div class="card-desc">Делает домики зелёными и подбирает материалы к темам</div>
+     </div>
+     <label class="switch"><input type="checkbox" id="autoGreenHouses"><span class="slider"></span></label>
     </div>
    </div>
    <div class="card" style="--accent: #3b82f6;">

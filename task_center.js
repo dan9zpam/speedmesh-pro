@@ -965,18 +965,13 @@
             if (!bridge || !aiStudentSelect) return null;
             let snap = null;
             try { snap = bridge.extractPageContext(); } catch { return null; }
-            const students = Array.isArray(snap?.students) ? snap.students : [];
+            const section = detectPageSection(snap);
+            const students = section === 'journal' && Array.isArray(snap?.students) ? snap.students : [];
             if (students.length > 0) {
                 saveJournalToLocalKnowledge(snap);
                 populateStudentOptions(students);
             } else {
                 populateStudentOptions([]);
-                if (typeof chrome !== 'undefined' && chrome.storage?.local) {
-                    chrome.storage.local.get(['meshChromeKnowledge'], (stored) => {
-                        const cached = getBestAvailableContext(snap, stored?.meshChromeKnowledge);
-                        if (cached?.students?.length > 0) populateStudentOptions(cached.students);
-                    });
-                }
             }
             updateContextLine(snap);
             return snap;
@@ -1738,6 +1733,28 @@
                     renderCompactReply(det.answer, '');
                     return;
                 }
+            }
+            if (/(зелен\w*\s+домик|сделай\s+домик|выда[йть]\s+дз|выстав\w*\s+дз)/i.test(question)) {
+                renderCompactReply('Запускаю авто-выдачу ДЗ с подбором материалов из Библиотеки МЭШ...', '');
+                if (window.MeshGreenHouses?.run) {
+                    const res = await window.MeshGreenHouses.run({ auto: false });
+                    const lines = (res.details || []).slice(0, 8).map(d =>
+                        d.error
+                            ? `- **${d.subject}**: ошибка (${d.error})`
+                            : `- **${d.subject}** (${d.date}): ${d.material}`
+                    );
+                    const summary = `### Зелёные домики\nВыдано ДЗ: **${res.created || 0}**, пропущено (уже есть): **${res.skipped || 0}**, ошибок: **${res.errors || 0}**.`
+                        + (lines.length ? `\n${lines.join('\n')}` : '');
+                    renderCompactReply(summary, '');
+                } else {
+                    renderCompactReply('Модуль авто-домиков доступен на страницах МЭШ `/spo/`.', '');
+                }
+                return;
+            }
+            if (/(созда[йть]\s+ктп|сгенерируй\s+ктп|новое\s+ктп)/i.test(question)) {
+                window.MeshKtpAiWizard?.open?.({ initialMode: 'create' });
+                renderCompactReply('Открыл **ИИ-мастер КТП [BETA]** в режиме создания КТП с нуля (шапка, часы и материалы Библиотеки МЭШ).', '');
+                return;
             }
             const intent = bridge.detectIntent(question);
             const mentioned = typeof bridge.findMentionedStudents === 'function' ? bridge.findMentionedStudents(question, activeData) : [];

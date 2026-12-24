@@ -111,3 +111,55 @@ test('themes.js: skips SVG elements and sub-paths during adaptive dark theme sca
     assert.equal(w.document.getElementById('g1').hasAttribute('data-mesh-dark-text'), false);
     assert.equal(w.document.getElementById('p1').hasAttribute('data-mesh-dark-text'), false);
 });
+
+test('task_center.js: Ask window does not pull cached group student dropdown on /schedule page', async (t) => {
+    const dom = new JSDOM('<!doctype html><html><body></body></html>', {
+        url: 'https://school.mos.ru/spo/teacher/account/schedule',
+        runScripts: 'outside-only'
+    });
+    const w = dom.window;
+    t.after(() => w.close());
+    w.HTMLElement.prototype.scrollIntoView = () => {};
+    const localData = {
+        meshChromeKnowledge: {
+            journals: {
+                j1: {
+                    key: 'j1',
+                    title: 'ИС-21',
+                    group: 'ИС-21',
+                    students: [{ name: 'Иванов Иван', avg: '4.50' }],
+                    updatedAt: Date.now()
+                }
+            }
+        }
+    };
+    w.chrome = {
+        storage: {
+            sync: { get: (_k, cb) => cb?.({}) },
+            local: {
+                get: (_k, cb) => cb?.(localData),
+                set: (_d, cb) => cb?.()
+            },
+            onChanged: { addListener: () => {} }
+        },
+        runtime: { getURL: f => f, onMessage: { addListener: () => {} } }
+    };
+    w.MeshChromeBridge = {
+        extractPageContext: () => ({ title: 'Расписание', url: w.location.href, students: [] }),
+        detectIntent: () => 'free',
+        mergeCuratorGroups: () => [],
+        extractGroupMentions: () => []
+    };
+
+    w.eval(fs.readFileSync(path.join(__dirname, '../task_center.js'), 'utf8'));
+    w.document.querySelector('#mesh-ai-launcher').click();
+    await new Promise(r => setTimeout(r, 20));
+
+    const select = w.document.querySelector('#mesh-ai-student');
+    if (select) {
+        assert.equal(select.hidden, true);
+        assert.equal(select.options.length, 1);
+    }
+    const ctxText = w.document.querySelector('#mesh-ai-context-text')?.textContent || '';
+    assert.ok(ctxText.includes('Расписание'));
+});

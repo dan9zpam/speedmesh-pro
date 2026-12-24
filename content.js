@@ -136,6 +136,7 @@ let initInterval = setInterval(() => {
                     safeRun(colorizeAverageGrades);
                     safeRun(highlightLowGradeCountStudents);
                     safeRun(renameJournalTab);
+                    safeRun(scanMissingGradesOnJournal);
                     safeRun(() => document.dispatchEvent(new CustomEvent('SpeedmeshDOMReady')));
                 }
             } finally { observePage(); }
@@ -2250,6 +2251,91 @@ function renameJournalTab() {
         lastRenamedJournalHref = window.location.href;
     }
 }
+
+let lastMissingGradesSig = null;
+function scanMissingGradesOnJournal(now = new Date()) {
+    if (!location.pathname.includes('/journal')) return;
+    if (typeof chrome === 'undefined' || !chrome.storage?.local) return;
+
+    const headerRows = Array.from(document.querySelectorAll('thead tr'));
+    if (headerRows.length === 0) return;
+    const leafHeaders = Array.from(headerRows[headerRows.length - 1].querySelectorAll('th, td'));
+    if (leafHeaders.length === 0) return;
+
+    const bodyRows = Array.from(document.querySelectorAll('tbody tr, [role="row"]')).filter(
+        r => !r.closest('thead, .ant-table-thead') && r.querySelector('[data-test-component*="markCell"], [data-test-id*="markCell"]')
+    );
+    if (bodyRows.length === 0) return;
+
+    const msk = new Date(now.getTime() + 3 * 3600 * 1000);
+    const curYear = msk.getUTCFullYear();
+    const curMonth = msk.getUTCMonth() + 1;
+    const curDay = msk.getUTCDate();
+
+    const missingDates = [];
+    for (let colIdx = 0; colIdx < leafHeaders.length; colIdx++) {
+        const hdrText = (leafHeaders[colIdx].textContent || '').replace(/\s+/g, ' ').trim();
+        if (/итог|ср\.?|средн|аттест|теме/i.test(hdrText)) continue;
+        const m = hdrText.match(/\b(\d{1,2})\.(\d{2})\b/);
+        if (!m) continue;
+        const dd = parseInt(m[1], 10);
+        const mm = parseInt(m[2], 10);
+        if (dd < 1 || dd > 31 || mm < 1 || mm > 12) continue;
+
+        // Учитываем только прошедшие и сегодняшние занятия (учебный год: сен-дек vs янв-июн)
+        const academicCurrent = (curMonth >= 9 ? 0 : 12) + curMonth;
+        const academicCol = (mm >= 9 ? 0 : 12) + mm;
+        if (academicCol > academicCurrent || (academicCol === academicCurrent && dd > curDay)) continue;
+
+        let hasAnyMarkCell = false;
+        let hasNumericGrade = false;
+        for (const row of bodyRows) {
+            const cell = row.children[colIdx];
+            if (!cell) continue;
+            const mc = cell.hasAttribute('data-test-component') || cell.hasAttribute('data-test-id')
+                ? cell
+                : cell.querySelector('[data-test-component*="markCell"], [data-test-id*="markCell"]');
+            if (!mc) continue;
+            hasAnyMarkCell = true;
+            const txt = (mc.textContent || '').trim();
+            if (/[2-5]/.test(txt)) {
+                hasNumericGrade = true;
+                break;
+            }
+        }
+        if (hasAnyMarkCell && !hasNumericGrade) {
+            const dateStr = `${String(dd).padStart(2, '0')}.${String(mm).padStart(2, '0')}`;
+            if (!missingDates.includes(dateStr)) missingDates.push(dateStr);
+        }
+    }
+
+    const journalKey = location.pathname;
+    const sig = `${journalKey}:${missingDates.join(',')}`;
+    if (sig === lastMissingGradesSig) return;
+    lastMissingGradesSig = sig;
+
+    const groupMatch = (document.title || '').match(/([А-ЯЁA-Z]{2,5}-?\d{2,4})/) || (document.body?.innerText || '').slice(0, 400).match(/([А-ЯЁA-Z]{2,5}-?\d{2,4})/);
+    const groupName = groupMatch ? groupMatch[1] : (document.title || 'Журнал');
+    const h1 = document.querySelector('h1, h2')?.textContent?.trim() || '';
+
+    chrome.storage.local.get(['meshMissingGradesByJournal'], (store) => {
+        const nextMap = { ...(store?.meshMissingGradesByJournal || {}) };
+        if (missingDates.length > 0) {
+            nextMap[journalKey] = {
+                groupName,
+                subjectName: h1.slice(0, 80),
+                url: location.href,
+                dates: missingDates,
+                updatedAt: Date.now()
+            };
+        } else {
+            delete nextMap[journalKey];
+        }
+        chrome.storage.local.set({ meshMissingGradesByJournal: nextMap });
+    });
+}
+
+window.MeshMissingGradesScanner = { scanMissingGradesOnJournal };
 
 // --- ГРАФИК И АНАЛИТИКА УСПЕВАЕМОСТИ ---
 function showPerformanceChartModal() {

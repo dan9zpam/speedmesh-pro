@@ -127,8 +127,34 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
+    // Плашка утреннего напоминания о невыставленных оценках
+    const missingBanner = document.getElementById('missing-grades-banner');
+    const missingText = document.getElementById('missing-grades-text');
+    const missingOpenBtn = document.getElementById('missing-grades-open-btn');
+    const missingDismissBtn = document.getElementById('missing-grades-dismiss-btn');
+
+    chrome.runtime?.sendMessage?.({ action: 'getMissingGradesSummary' }, (res) => {
+        if (chrome.runtime.lastError || !res || res.dismissedToday || !res.totalDays || !missingBanner) return;
+        missingBanner.style.display = 'flex';
+        const first = res.items?.[0];
+        if (missingText) {
+            missingText.textContent = first
+                ? `Без оценок: ${res.totalDays} дн. (${first.groupName}: ${first.dates.slice(0, 2).join(', ')})`
+                : `Без оценок: ${res.totalDays} дн.`;
+        }
+        if (missingOpenBtn && first?.url) {
+            missingOpenBtn.onclick = () => chrome.tabs.create({ url: first.url });
+        }
+        if (missingDismissBtn) {
+            missingDismissBtn.onclick = () => {
+                missingBanner.style.display = 'none';
+                chrome.runtime.sendMessage({ action: 'dismissMissingGradesToday' });
+            };
+        }
+    });
+
     const toggles = [
-        'autoGrader', 'highlightGrades', 'ktpModule', 'calcAttendance', 'visitsScanner', 'calculatorMode', 'stickyMode', 
+        'autoGrader', 'autoGreenHouses', 'highlightGrades', 'ktpModule', 'calcAttendance', 'visitsScanner', 'calculatorMode', 'stickyMode', 
         'speedUp', 'minecraftFont', 'apiSpyMode', 'architectMode', 'randomizerMode', 
         'timerMode', 'ghostMode'
     ];
