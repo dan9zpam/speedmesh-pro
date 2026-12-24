@@ -104,7 +104,14 @@
   </div>
  </div>
 
- <div id="update-banner" style="display:none; background: linear-gradient(90deg, #ef4444, #f43f5e); color: white; padding: 8px 12px; text-align: center; font-size: 11px; font-weight: 600; border-radius: 8px; margin: 8px 12px 0; cursor: pointer;">Доступна новая версия. Нажмите, чтобы обновиться.</div>
+ <div id="update-banner" style="display:none; background: linear-gradient(90deg, #ef4444, #f43f5e); color: white; padding: 8px 10px; font-size: 11px; font-weight: 600; border-radius: 8px; margin: 8px 12px 0; align-items: center; justify-content: space-between; gap: 6px;">
+  <span id="update-banner-text" style="flex:1; min-width:0;">Доступна новая версия</span>
+  <div style="display:flex; align-items:center; gap:4px; flex-shrink:0;">
+   <button id="update-download-btn" type="button" style="background:#ffffff; color:#be123c; border:none; border-radius:6px; padding:3px 7px; font-size:10px; font-weight:700; cursor:pointer;">Скачать ZIP</button>
+   <button id="update-git-btn" type="button" title="Скопировать git pull и открыть chrome://extensions" style="background:rgba(255,255,255,0.2); color:#ffffff; border:1px solid rgba(255,255,255,0.45); border-radius:6px; padding:3px 6px; font-size:10px; font-weight:600; cursor:pointer;">git pull</button>
+   <button id="update-dismiss-btn" type="button" title="Скрыть" style="background:transparent; color:#ffffff; border:none; font-size:14px; line-height:1; cursor:pointer; padding:0 3px;">×</button>
+  </div>
+ </div>
 
  <div class="content">
   <!-- TAB 1: ГЛАВНОЕ -->

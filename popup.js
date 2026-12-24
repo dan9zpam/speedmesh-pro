@@ -89,28 +89,43 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    // Проверка обновлений (с возможностью скрытия)
-    fetch('https://raw.githubusercontent.com/dan9zpam/speedmesh-pro/main/manifest.json', { cache: 'no-store' })
-        .then(res => res.json())
-        .then(data => {
-            const currentVer = chrome.runtime.getManifest().version;
-            if (data.version && data.version !== currentVer) {
-                chrome.storage.local.get(['ignoredUpdate'], (store) => {
-                    if (store.ignoredUpdate !== data.version) {
-                        const banner = document.getElementById('update-banner');
-                        if (banner) {
-                            banner.style.display = 'block';
-                            banner.onclick = () => {
-                                alert("Чтобы обновиться:\n1. Скачайте код с GitHub (Code -> Download ZIP)\n2. Замените папку расширения\n3. Нажмите кнопку 'Обновить' 🔄 в chrome://extensions");
-                                chrome.storage.local.set({ignoredUpdate: data.version});
-                                banner.style.display = 'none';
-                                chrome.tabs.create({ url: "https://github.com/dan9zpam/speedmesh-pro" });
-                            };
-                        }
-                    }
-                });
-            }
-        }).catch(e => console.log('Update check failed'));
+    // Проверка обновлений через background service worker (бейдж NEW + скачивание ZIP / git pull)
+    const updateBanner = document.getElementById('update-banner');
+    const updateBannerText = document.getElementById('update-banner-text');
+    const updateDownloadBtn = document.getElementById('update-download-btn');
+    const updateGitBtn = document.getElementById('update-git-btn');
+    const updateDismissBtn = document.getElementById('update-dismiss-btn');
+
+    chrome.runtime?.sendMessage?.({ action: 'getSpeedmeshUpdate' }, (info) => {
+        if (chrome.runtime.lastError || !info?.hasUpdate || !updateBanner) return;
+        updateBanner.style.display = 'flex';
+        if (updateBannerText) updateBannerText.textContent = `Доступна v${info.version}`;
+
+        const dismissUpdate = () => {
+            updateBanner.style.display = 'none';
+            chrome.runtime.sendMessage({ action: 'dismissSpeedmeshUpdate', version: info.version });
+        };
+
+        if (updateDownloadBtn) {
+            updateDownloadBtn.onclick = () => {
+                chrome.tabs.create({ url: info.zipUrl || 'https://github.com/dan9zpam/speedmesh-pro/releases' });
+                dismissUpdate();
+            };
+        }
+        if (updateGitBtn) {
+            updateGitBtn.onclick = async () => {
+                try {
+                    await navigator.clipboard?.writeText?.('git pull origin main');
+                } catch {}
+                showToast('Скопировано: git pull origin main');
+                chrome.tabs.create({ url: 'chrome://extensions/' });
+                dismissUpdate();
+            };
+        }
+        if (updateDismissBtn) {
+            updateDismissBtn.onclick = dismissUpdate;
+        }
+    });
 
     const toggles = [
         'autoGrader', 'highlightGrades', 'ktpModule', 'calcAttendance', 'visitsScanner', 'calculatorMode', 'stickyMode', 
