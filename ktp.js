@@ -60,11 +60,14 @@
                 <div style="font-size:11px; color:#bdc3c7; line-height:1.4; margin-top:5px; padding:8px; background:rgba(255,255,255,0.05); border-radius:6px;">
                     Разверните пункт 3 <b>"Календарно-тематическое планирование"</b>.
                 </div>
-                <button id="ktp-btn-import" style="background:#334155; color:white; border:none; border-radius:6px; padding:8px; cursor:pointer; font-weight:bold; width:100%; margin-top:4px;">📋 Импорт тем (Excel/Word)</button>
+                <button id="ktp-btn-import" style="background:#334155; color:white; border:none; border-radius:6px; padding:8px; cursor:pointer; font-weight:bold; width:100%; margin-top:4px;">📋 Импорт тем (Excel/Word) <span style="font-size:9px;background:rgba(245,158,11,0.22);color:#fbbf24;padding:1px 5px;border-radius:999px;margin-left:4px;">BETA</span></button>
+                <button id="ktp-btn-ai-wizard" style="background:linear-gradient(135deg,#6366f1,#8b5cf6); color:white; border:none; border-radius:6px; padding:8px; cursor:pointer; font-weight:bold; width:100%; margin-top:4px;">🤖 ИИ-мастер КТП и ДЗ <span style="font-size:9px;background:rgba(245,158,11,0.28);color:#fde68a;padding:1px 5px;border-radius:999px;margin-left:4px;">BETA</span></button>
             `;
             setTimeout(() => {
                 const impBtn = document.getElementById('ktp-btn-import');
                 if (impBtn) impBtn.onclick = openKtpImportModal;
+                const wizBtn = document.getElementById('ktp-btn-ai-wizard');
+                if (wizBtn) wizBtn.onclick = () => window.MeshKtpAiWizard?.open();
             }, 50);
         } else {
             panel.innerHTML = `
@@ -73,13 +76,16 @@
                     <span style="color:#2ecc71;">${ids.length} шт.</span>
                 </div>
                 <button id="ktp-btn-run" style="background:#2ecc71; color:white; border:none; border-radius:6px; padding:10px; cursor:pointer; font-weight:bold; width:100%; transition:0.2s; margin-top:5px;">🚀 Запустить авто-обновление</button>
-                <button id="ktp-btn-import" style="background:#334155; color:white; border:none; border-radius:6px; padding:8px; cursor:pointer; font-weight:bold; width:100%; margin-top:4px;">📋 Импорт тем (Excel/Word)</button>
+                <button id="ktp-btn-import" style="background:#334155; color:white; border:none; border-radius:6px; padding:8px; cursor:pointer; font-weight:bold; width:100%; margin-top:4px;">📋 Импорт тем (Excel/Word) <span style="font-size:9px;background:rgba(245,158,11,0.22);color:#fbbf24;padding:1px 5px;border-radius:999px;margin-left:4px;">BETA</span></button>
+                <button id="ktp-btn-ai-wizard" style="background:linear-gradient(135deg,#6366f1,#8b5cf6); color:white; border:none; border-radius:6px; padding:8px; cursor:pointer; font-weight:bold; width:100%; margin-top:4px;">🤖 ИИ-мастер КТП и ДЗ <span style="font-size:9px;background:rgba(245,158,11,0.28);color:#fde68a;padding:1px 5px;border-radius:999px;margin-left:4px;">BETA</span></button>
             `;
             setTimeout(() => {
                 const btn = document.getElementById('ktp-btn-run');
                 if (btn) btn.onclick = () => runApiProcess(ids, details);
                 const impBtn = document.getElementById('ktp-btn-import');
                 if (impBtn) impBtn.onclick = openKtpImportModal;
+                const wizBtn = document.getElementById('ktp-btn-ai-wizard');
+                if (wizBtn) wizBtn.onclick = () => window.MeshKtpAiWizard?.open();
             }, 50);
         }
     }
@@ -403,7 +409,7 @@
         modal.innerHTML = `
             <div style="width:480px;max-width:95vw;background:#1e293b;border:1px solid #334155;border-radius:16px;padding:18px;display:flex;flex-direction:column;gap:12px;box-shadow:0 24px 60px rgba(0,0,0,0.55);">
                 <div style="display:flex;justify-content:space-between;align-items:center;">
-                    <strong>📋 Импорт тем КТП (из Excel / Word)</strong>
+                    <strong>📋 Импорт тем КТП (из Excel / Word) <span style="font-size:10px;font-weight:700;padding:2px 7px;border-radius:999px;background:rgba(245,158,11,0.22);color:#fbbf24;border:1px solid rgba(245,158,11,0.45);margin-left:4px;">BETA</span></strong>
                     <button type="button" id="mesh-ktp-imp-close" style="background:transparent;border:none;color:#94a3b8;font-size:20px;cursor:pointer;">×</button>
                 </div>
                 <textarea id="mesh-ktp-imp-text" rows="7" placeholder="Вставьте список тем (по одной теме на строку, нумерация удалится автоматически)..." style="width:100%;padding:8px 10px;border-radius:10px;border:1px solid #475569;background:#0f172a;color:#f8fafc;resize:vertical;"></textarea>
