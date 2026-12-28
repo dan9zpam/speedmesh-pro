@@ -546,9 +546,7 @@
         }
 
         /* 3. Заблокированные клетки журнала (ATTENDANCE, readonly и др.) */
-        [data-mesh-dark-locked="1"],
-        td:has(> [data-mesh-dark-locked="1"]),
-        [role="gridcell"]:has(> [data-mesh-dark-locked="1"]) {
+        [data-mesh-dark-locked="1"] {
             background-color: ${p.lockedBg} !important;
             border-color: ${p.lockedBorder} !important;
             color: ${p.lockedText} !important;
@@ -560,7 +558,7 @@
         [data-mesh-dark-locked="1"][data-test-id*="markCell"],
         [data-mesh-dark-locked="1"] * {
             color: ${p.lockedText} !important;
-            filter: grayscale(0.85) !important;
+            opacity: 0.72 !important;
             cursor: not-allowed !important;
             background-color: transparent !important;
         }
@@ -1213,6 +1211,18 @@
     function collectAdaptation(el, writes, lockedSet) {
         if (!el || el.nodeType !== 1 || SKIP_TAGS.has(el.tagName) || el.namespaceURI === 'http://www.w3.org/2000/svg' || isExtensionElement(el)) return;
         if (el.classList && (el.classList.contains('ant-table-sticky-scroll') || el.classList.contains('ant-table-sticky-scroll-bar'))) return;
+        if (el.getAttribute('data-mesh-dark-locked') === '1') {
+            lockedSet.add(el);
+            return;
+        }
+        if (lockedSet.size > 0) {
+            let p = el.parentElement;
+            while (p) {
+                if (lockedSet.has(p)) return;
+                p = p.parentElement;
+            }
+        }
+        if (el.parentElement?.closest?.('[data-mesh-dark-locked="1"]')) return;
         const cs = getComputedStyle(el);
 
         if (isLockedJournalCell(el, cs)) {
@@ -1225,14 +1235,6 @@
             }
             return;
         }
-        if (lockedSet.size > 0) {
-            let p = el.parentElement;
-            while (p) {
-                if (lockedSet.has(p)) return;
-                p = p.parentElement;
-            }
-        }
-        if (el.closest && el.closest('[data-mesh-dark-locked="1"]')) return;
 
         const bg = parseRgba(cs.backgroundColor);
         if (bg && bg.a > 0.12) {
@@ -1509,10 +1511,13 @@
                 font-display: swap;
                 src: url('${boldUrl}') format('truetype');
             }
-            html, body, body *:not(.anticon):not(.anticon *):not([class*="icon"]):not(svg):not(svg *):not(code):not(pre) {
+            html, body, button, input, select, textarea, a, p, span, div, li, td, th, label, h1, h2, h3, h4, h5, h6 {
                 font-family: 'SpeedmeshMinecraft', monospace !important;
                 font-variant-ligatures: none !important;
                 -webkit-font-smoothing: antialiased !important;
+            }
+            .anticon, .anticon *, [class*="icon"], code, pre {
+                font-family: revert !important;
             }
         `;
         const styleParent = document.head || document.documentElement;
@@ -1563,8 +1568,13 @@
             return;
         }
         const styleParent = document.head || document.documentElement;
-        if (THEMES[currentThemeKey]?.adaptive && styleParent && styleParent.lastElementChild !== styleEl) {
-            styleParent.appendChild(styleEl);
+        if (THEMES[currentThemeKey]?.adaptive && styleParent) {
+            let needsReorder = false;
+            for (let next = styleEl.nextElementSibling; next; next = next.nextElementSibling) {
+                if (next.tagName === 'LINK' && next.rel === 'stylesheet') { needsReorder = true; break; }
+                if (next.tagName === 'STYLE' && !/^(mesh-|speedmesh-)/.test(next.id || '')) { needsReorder = true; break; }
+            }
+            if (needsReorder) styleParent.appendChild(styleEl);
         }
     });
 })();

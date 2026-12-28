@@ -163,3 +163,67 @@ test('task_center.js: Ask window does not pull cached group student dropdown on 
     const ctxText = w.document.querySelector('#mesh-ai-context-text')?.textContent || '';
     assert.ok(ctxText.includes('Расписание'));
 });
+
+test('themes.js: SpeedmeshDOMReady does not re-append #mesh-theme-preset-styles after Speedmesh styles, and Minecraft font avoids universal body *:not', async (t) => {
+    const dom = new JSDOM('<!doctype html><html><head></head><body><div>Текст</div></body></html>', {
+        url: 'https://school.mos.ru/spo/journal',
+        runScripts: 'outside-only'
+    });
+    const w = dom.window;
+    t.after(() => w.close());
+    w.chrome = makeChromeStub({ activeTheme: 'crimson', minecraftFont: true });
+    w.eval(fs.readFileSync(path.join(__dirname, '../themes.js'), 'utf8'));
+    await new Promise(r => setTimeout(r, 30));
+
+    const themeStyle = w.document.getElementById('mesh-theme-preset-styles');
+    const mcStyle = w.document.getElementById('mesh-minecraft-font-styles');
+    assert.ok(themeStyle);
+    assert.ok(mcStyle);
+    assert.ok(!mcStyle.innerHTML.includes('body *:not('), 'Minecraft font must not use expensive universal body *:not selector');
+
+    const head = w.document.head;
+    let appendCount = 0;
+    const origAppend = head.appendChild.bind(head);
+    head.appendChild = (node) => {
+        if (node === themeStyle) appendCount++;
+        return origAppend(node);
+    };
+    w.document.dispatchEvent(new w.Event('SpeedmeshDOMReady'));
+    assert.equal(appendCount, 0, 'Must not re-append #mesh-theme-preset-styles when only Speedmesh styles follow it');
+});
+
+test('content.js: ignores sidebar <nav> mutations on /journal and preserves inline position:relative across className re-renders', async (t) => {
+    const dom = new JSDOM(`<!doctype html><html><body>
+        <nav id="left-menu"><div>Пункт меню</div></nav>
+        <table><tbody>
+            <tr><td>Иванов Иван</td><td id="cell-1"><div data-test-id="markCell-1_10_0" data-disabled-by="NOT_DISABLED"></div></td></tr>
+        </tbody></table>
+    </body></html>`, {
+        url: 'https://school.mos.ru/spo/teacher/study-process/journal/my/1',
+        runScripts: 'outside-only'
+    });
+    const w = dom.window;
+    t.after(() => w.close());
+    w.HTMLElement.prototype.scrollIntoView = () => {};
+    w.chrome = makeChromeStub({ autoGrader: true, highlightGrades: true });
+    w.eval(fs.readFileSync(path.join(__dirname, '../content.js'), 'utf8'));
+
+    // Wait for initInterval (50ms) and initial triggerSpeedmeshUpdate
+    await new Promise(r => setTimeout(r, 120));
+
+    const cell1 = w.document.getElementById('cell-1');
+    assert.equal(cell1.style.position, 'relative', 'Cell must have inline position:relative without per-cell getComputedStyle');
+    cell1.className = 'react-rerendered';
+    assert.equal(cell1.style.position, 'relative', 'Inline position:relative must survive React className overwrites');
+
+    let readyEvents = 0;
+    w.document.addEventListener('SpeedmeshDOMReady', () => { readyEvents++; });
+
+    // Mutate left sidebar menu — must NOT trigger journal rescan or SpeedmeshDOMReady
+    const navItem = w.document.createElement('div');
+    navItem.textContent = 'Подпункт';
+    w.document.getElementById('left-menu').appendChild(navItem);
+    await new Promise(r => setTimeout(r, 450));
+
+    assert.equal(readyEvents, 0, 'Sidebar <nav> mutation must not trigger full journal rescan');
+});

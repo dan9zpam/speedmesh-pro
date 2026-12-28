@@ -21,7 +21,7 @@
         tooltip = document.createElement('div');
         tooltip.id = 'mesh-grade-calculator';
         tooltip.style.cssText = `
-            position: absolute; background: rgba(15, 23, 42, 0.95); color: #fff;
+            position: absolute; display: none; pointer-events: none; background: rgba(15, 23, 42, 0.95); color: #fff;
             padding: 10px 14px; border-radius: 8px; border-left: 4px solid #8b5cf6;
             font-family: 'Inter', sans-serif; font-size: 12px; z-index: 9999999;
             box-shadow: 0 4px 15px rgba(0,0,0,0.3); backdrop-filter: blur(5px); 
@@ -89,6 +89,7 @@
         }
 
         tooltip.innerHTML = text;
+        tooltip.style.display = 'block';
         tooltip.style.opacity = '1';
         
         // Умное позиционирование с защитой краев экрана
@@ -106,7 +107,11 @@
         tooltip.style.left = leftPos + 'px';
     }
 
-    function hideTooltip() { if (tooltip) tooltip.style.opacity = '0'; }
+    function hideTooltip() {
+        if (!tooltip) return;
+        tooltip.style.opacity = '0';
+        tooltip.style.display = 'none';
+    }
 
     function attachListeners() {
         if (!location.pathname.includes('/journal')) return;

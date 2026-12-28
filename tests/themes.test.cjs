@@ -107,7 +107,9 @@ test('dark theme marks locked journal cells darker and dims all marks including 
     assert.ok(styleHtml.includes('#090c10'));
     assert.ok(styleHtml.includes('#9aa4b2'));
     assert.ok(!styleHtml.includes('opacity: 0.45'));
-    assert.ok(styleHtml.includes('grayscale(0.85)'));
+    assert.ok(styleHtml.includes('opacity: 0.72'));
+    assert.ok(!styleHtml.includes('grayscale('));
+    assert.ok(!styleHtml.includes(':has('));
 
     assert.equal(env.document.getElementById('locked-cell-b').getAttribute('data-mesh-dark-locked'), '1');
     assert.equal(env.document.getElementById('locked-cell-n').getAttribute('data-mesh-dark-locked'), '1');

@@ -143,14 +143,20 @@ let initInterval = setInterval(() => {
         };
 
         globalObserver = new MutationObserver((records) => {
-            // Widget clocks and progress indicators must not rescan the journal.
-            const isWidget = node => {
+            // Widget clocks, progress indicators, and pure sidebar/header chrome mutations must not rescan the journal.
+            const onJournal = Boolean(window.location?.pathname?.includes('/journal'));
+            const isIgnored = node => {
                 const element = node.nodeType === 1 ? node : node.parentElement;
-                return !!element?.closest('[id^="mesh-"], [id^="speedmesh-"], .mesh-phantom-grade, .mesh-low-marks-badge, .api-success-badge, .api-error-badge');
+                if (!element) return false;
+                if (element.closest('[id^="mesh-"], [id^="speedmesh-"], .mesh-phantom-grade, .mesh-low-marks-badge, .api-success-badge, .api-error-badge')) return true;
+                if (onJournal && element.closest('nav, aside, header') && !element.closest('table, [role="grid"]') && !element.querySelector?.('table, [data-test-component*="markCell"], [data-test-id*="markCell"]')) {
+                    return true;
+                }
+                return false;
             };
-            if (records.every(record => isWidget(record.target) ||
+            if (records.every(record => isIgnored(record.target) ||
                 (record.type === 'childList' && [...record.addedNodes, ...record.removedNodes].length > 0 &&
-                [...record.addedNodes, ...record.removedNodes].every(isWidget)))) return;
+                [...record.addedNodes, ...record.removedNodes].every(isIgnored)))) return;
             // Throttle: continuous page mutations must not postpone updates forever.
             if (speedmeshDebounceTimer) return;
             speedmeshDebounceTimer = setTimeout(() => {
@@ -1466,9 +1472,10 @@ function runCoreLogic() {
                 ph.title = hasExistingGrade ? 'Добавить ещё оценку в эту клетку' : 'Поставить оценку';
                 ph.style.pointerEvents = 'auto'; // Гарантируем кликабельность
                 ph.style.zIndex = '2147483647'; // Поверх любых прозрачных щитов МЭШ
-                if (window.getComputedStyle(targetForPhantom).position === 'static') targetForPhantom.style.position = 'relative';
+                if (!targetForPhantom.style.position) targetForPhantom.style.position = 'relative';
                 targetForPhantom.appendChild(ph);
             } else {
+                if (!targetForPhantom.style.position) targetForPhantom.style.position = 'relative';
                 ph.dataset.extra = hasExistingGrade ? 'true' : 'false';
                 ph.classList.toggle('mesh-phantom-extra', hasExistingGrade);
             }
