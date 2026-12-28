@@ -775,7 +775,7 @@ function exitBatchDeleteMode() {
 
 function removePhantomsAndPanel() {
     document.querySelectorAll('.mesh-phantom-grade').forEach(el => el.remove());
-    document.querySelectorAll('.mesh-col-selectable').forEach(el => el.classList.remove('mesh-col-selectable', 'mesh-col-selected'));
+    detachColumnPickerHeaders();
     document.querySelectorAll('[data-robot-target-grade]').forEach(el => el.removeAttribute('data-robot-target-grade'));
     exitBatchDeleteMode();
     let p = document.getElementById('mesh-robot-panel'); if (p) p.remove();
@@ -1151,9 +1151,12 @@ function injectMainCSS() {
         .mesh-phantom-extra:hover { transform: scale(1.12) !important; }
         .mesh-phantom-dormant { background-color: transparent !important; color: transparent !important; box-shadow: none !important; border: 1px dashed rgba(52, 152, 219, 0.4) !important; opacity: 0; transition: 0.2s; }
         td:hover .mesh-phantom-dormant, [data-test-component]:hover .mesh-phantom-dormant, [data-test-id]:hover .mesh-phantom-dormant { opacity: 1; color: #3498db !important; background-color: rgba(52, 152, 219, 0.1) !important; }
-        th.mesh-col-selectable { cursor: cell !important; box-shadow: inset 0 0 0 3px #3498db !important; background-color: rgba(52, 152, 219, 0.1) !important; transition: 0.2s; position: relative !important; }
-        th.mesh-col-selectable:hover { background-color: rgba(52, 152, 219, 0.25) !important; }
-        th.mesh-col-selected { box-shadow: inset 0 0 0 3px #2ecc71 !important; background-color: rgba(46, 204, 113, 0.25) !important; }
+        .mesh-col-selectable, .mesh-col-selectable * { cursor: cell !important; }
+        .mesh-col-selectable { position: relative !important; transition: 0.2s; }
+        .mesh-col-selectable::after { content: "" !important; position: absolute !important; inset: 0 !important; pointer-events: none !important; z-index: 5 !important; box-shadow: inset 0 0 0 3px #3498db !important; background-color: rgba(52, 152, 219, 0.14) !important; transition: 0.15s; }
+        .mesh-col-selectable:hover::after { background-color: rgba(52, 152, 219, 0.28) !important; }
+        .mesh-col-selected::after { box-shadow: inset 0 0 0 3px #2ecc71 !important; background-color: rgba(46, 204, 113, 0.28) !important; }
+        .mesh-col-selected:hover::after { background-color: rgba(46, 204, 113, 0.36) !important; }
         #mesh-robot-panel { position: fixed !important; bottom: 30px !important; left: 50% !important; transform: translateX(-50%) !important; background: #1e272e !important; color: white !important; padding: 15px 25px !important; border-radius: 12px !important; box-shadow: 0 10px 30px rgba(0,0,0,0.6) !important; z-index: 2147483647 !important; display: flex !important; align-items: center !important; gap: 20px !important; font-family: "Segoe UI", sans-serif !important; border: 1px solid #34495e !important; transition: 0.3s !important; }
         .api-success-badge { position: absolute !important; inset: 2px !important; top: 2px !important; right: 2px !important; bottom: 2px !important; left: 2px !important; transform: none !important; margin: 0 !important; padding: 0 !important; box-sizing: border-box !important; display: flex !important; align-items: center !important; justify-content: center !important; gap: 1px !important; background: rgba(34, 197, 94, 0.22) !important; color: #22c55e !important; border: 1px solid rgba(34, 197, 94, 0.65) !important; border-radius: 5px !important; font-weight: 700 !important; font-size: 13px !important; line-height: 1 !important; box-shadow: inset 0 0 0 1px rgba(34, 197, 94, 0.18) !important; z-index: 99 !important; overflow: hidden !important; pointer-events: auto !important; }
         .api-success-badge sub { font-size: 9px !important; line-height: 1 !important; vertical-align: sub !important; opacity: 0.9 !important; }
@@ -1182,16 +1185,38 @@ function findDateColumnHeaders() {
     return results;
 }
 
+function detachColumnPickerHeaders() {
+    document.querySelectorAll('.mesh-col-selectable').forEach(h => {
+        if (h._meshColPickerClick) {
+            h.removeEventListener('click', h._meshColPickerClick, true);
+            delete h._meshColPickerClick;
+        }
+        h.onclick = null;
+        h.classList.remove('mesh-col-selectable', 'mesh-col-selected');
+    });
+}
+
 function startColumnPicker() {
     let headers = findDateColumnHeaders();
     if (headers.length === 0) return alert("Не удалось найти столбцы с датами.");
+    detachColumnPickerHeaders();
     isColumnPickerActive = true;
-    headers.forEach(h => { h.classList.add('mesh-col-selectable'); h.onclick = (e) => { e.preventDefault(); e.stopPropagation(); h.classList.toggle('mesh-col-selected'); }; });
+    headers.forEach(h => {
+        h.classList.add('mesh-col-selectable');
+        const onPick = (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
+            h.classList.toggle('mesh-col-selected');
+        };
+        h._meshColPickerClick = onPick;
+        h.addEventListener('click', onPick, true);
+    });
     runCoreLogic(); 
 }
 
 function cancelColumnPicker() {
-    document.querySelectorAll('.mesh-col-selectable').forEach(h => { h.classList.remove('mesh-col-selectable', 'mesh-col-selected'); h.onclick = null; });
+    detachColumnPickerHeaders();
     isColumnPickerActive = false; runCoreLogic();
 }
 

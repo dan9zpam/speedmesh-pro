@@ -394,3 +394,91 @@ test('content.js + task_center.js: dock grade bar appears from first grade, sync
     vm.runInContext('removePhantomsAndPanel()', contentCtx);
     assert.equal(slot.hidden, true);
 });
+
+test('content.js: column picker works on today date header with opaque inner tint and capture-phase child clicks', () => {
+    const dom = new JSDOM(`<!doctype html><html><body>
+        <table>
+            <thead>
+                <tr>
+                    <th id="th-student">ФИО</th>
+                    <th id="th-prev"><div><span>23</span></div></th>
+                    <th id="th-today">
+                        <div data-mesh-dark-bg="tint" style="--mesh-dark-bg: rgb(54, 44, 30);">
+                            <span id="today-indicator"></span>
+                            <div id="today-hw-icon"><span>ДЗ</span></div>
+                            <span id="today-label">28</span>
+                        </div>
+                    </th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>Иванов Иван</td>
+                    <td><div data-test-id="markCell-1_200_0" data-disabled-by="NOT_DISABLED"></div></td>
+                    <td id="td-today"><div data-test-id="markCell-1_201_0" data-disabled-by="NOT_DISABLED"></div></td>
+                </tr>
+            </tbody>
+        </table>
+    </body></html>`, { url: 'https://school.mos.ru/spo/teacher/study-process/journal/my/566055' });
+    const { window } = dom;
+    const { chrome } = makeChromeStub();
+
+    const mockRect = (left, width, height = 40) => () => ({
+        left, top: 0, right: left + width, bottom: height, width, height, x: left, y: 0, toJSON() { return this; }
+    });
+    window.document.getElementById('th-student').getBoundingClientRect = mockRect(0, 200);
+    window.document.getElementById('th-prev').getBoundingClientRect = mockRect(200, 24);
+    const thToday = window.document.getElementById('th-today');
+    thToday.getBoundingClientRect = mockRect(224, 24);
+    const tdToday = window.document.getElementById('td-today');
+    tdToday.getBoundingClientRect = mockRect(224, 24, 30);
+
+    const contentCtx = vm.createContext({
+        window, document: window.document, navigator: window.navigator, location: window.location, history: window.history,
+        console: { log: () => {}, warn: () => {}, error: () => {} },
+        setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout,
+        setInterval: () => 1, clearInterval: () => {},
+        getComputedStyle: window.getComputedStyle.bind(window),
+        Event: window.Event, MouseEvent: window.MouseEvent, KeyboardEvent: window.KeyboardEvent,
+        MutationObserver: window.MutationObserver, alert: () => {}, confirm: () => true,
+        chrome
+    });
+    vm.runInContext(fs.readFileSync(path.join(root, 'content.js'), 'utf8'), contentCtx);
+    vm.runInContext('injectMainCSS()', contentCtx);
+
+    // 1. Check overlay CSS rules so opaque inner div (data-mesh-dark-bg="tint") cannot hide selection frame
+    const injectedCss = window.document.getElementById('mesh-injected-styles')?.innerHTML || '';
+    assert.match(injectedCss, /\.mesh-col-selectable::after\s*\{[^}]*position:\s*absolute\s*!important[^}]*inset:\s*0\s*!important[^}]*pointer-events:\s*none\s*!important[^}]*z-index:\s*5\s*!important/);
+    assert.match(injectedCss, /\.mesh-col-selected::after\s*\{[^}]*box-shadow:\s*inset 0 0 0 3px #2ecc71\s*!important/);
+
+    // 2. Render phantoms and start column picker
+    vm.runInContext('runCoreLogic()', contentCtx);
+    const startBtn = window.document.getElementById('mesh-cp-start');
+    assert.ok(startBtn, 'Column picker start button must exist');
+    startBtn.click();
+    assert.equal(thToday.classList.contains('mesh-col-selectable'), true, 'Today header must become selectable');
+
+    // 3. Clicking an inner child with its own click listener must toggle selection in capture phase without firing child handler
+    let childClicked = false;
+    const hwIcon = window.document.getElementById('today-hw-icon');
+    hwIcon.addEventListener('click', () => { childClicked = true; });
+    hwIcon.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+
+    assert.equal(childClicked, false, 'Capture-phase picker handler must block inner child click');
+    assert.equal(thToday.classList.contains('mesh-col-selected'), true, 'Today header must become selected');
+
+    // 4. Apply selection -> today's phantom becomes active and picker classes/listeners are cleaned up
+    const applyBtn = window.document.getElementById('mesh-cp-apply');
+    assert.ok(applyBtn, 'Apply button must exist during column picker mode');
+    applyBtn.click();
+
+    const phantomToday = tdToday.querySelector('.mesh-phantom-grade');
+    assert.ok(phantomToday, 'Phantom grade must exist in today cell');
+    assert.equal(phantomToday.dataset.active, 'true', 'Today phantom must be activated after applying column');
+    assert.equal(thToday.classList.contains('mesh-col-selectable'), false);
+    assert.equal(thToday.classList.contains('mesh-col-selected'), false);
+
+    // Clicking child again after apply must invoke normal child handler (listener detached)
+    hwIcon.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+    assert.equal(childClicked, true, 'Child click must work normally after picker finishes');
+});
